@@ -8,6 +8,7 @@ export const metadata: Metadata = { title: "Поиск туров" };
 
 export default async function ToursPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = toSearchParams(await searchParams);
+  const agency = query.get("agency") ?? undefined;
   const criteria = query.size ? readCriteria(query) : { ...defaultCriteria, format: "any" as const, country: "any" as const, minNights: 0, maxNights: 14, budget: 0 };
   const editing = query.get("edit") === "1" || !query.has("format");
   const validDates = criteria.from <= criteria.to;
@@ -16,7 +17,7 @@ export default async function ToursPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="container inner-page">
-      <a className="back-link" href="/">Главная</a>
+      <a className="back-link" href={agency ? "/agents" : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
       <h1>{editing ? "Поиск туров" : "По вашим параметрам"}</h1>
       <p className="page-intro">Выберите предложение и оставьте тестовую заявку на конкретный тур.</p>
       {!editing && <div className="search-summary">
@@ -24,12 +25,12 @@ export default async function ToursPage({ searchParams }: { searchParams: Promis
         {validDates && <span><CalendarDays size={17} />{shortDate(criteria.from)} — {shortDate(criteria.to)}</span>}
         <span><UsersRound size={17} />{groupSize(criteria.adults, criteria.children)}</span>
       </div>}
-      <SearchForm criteria={criteria} />
+      <SearchForm criteria={criteria} agency={agency} />
       {!validDates && <p className="form-error" role="alert">Конец периода вылета должен быть в тот же день или позже начала.</p>}
       {offers.length ? <section className="result-section" aria-labelledby="offers">
         <div className="section-heading"><h2 id="offers">Подходящие туры</h2><p>{offers.length} · демо-предложения</p></div>
         <div className="tour-grid">
-          {offers.map((tour) => <TourCard key={tour.slug} tour={tour} adults={criteria.adults} children={criteria.children} criteria={criteria} />)}
+          {offers.map((tour) => <TourCard key={tour.slug} tour={tour} adults={criteria.adults} childCount={criteria.children} criteria={criteria} agency={agency} />)}
         </div>
       </section> : <section className="empty-state panel">
         <Search size={30} />

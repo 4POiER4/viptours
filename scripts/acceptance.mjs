@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { randomInt, randomUUID } from "node:crypto";
+
+const origin = new URL(process.argv[2] ?? "http://127.0.0.1:5187");
+assert(["localhost", "127.0.0.1"].includes(origin.hostname), "Use this script only with the local test database.");
+let cookie = "";
+
+async function call(path, { data, form, auth = true, status = 200 } = {}) {
+  const headers = { Origin: origin.origin, ...(auth && cookie ? { Cookie: cookie } : {}), ...(data ? { "Content-Type": "application/json" } : {}) };
+  const response = await fetch(new URL(path, origin), { method: data || form ? "POST" : "GET", headers, body: data ? JSON.stringify(data) : form, redirect: "manual" });
+  assert.equal(response.status, status, `${path}: ${response.status === status ? "" : (await response.text()).slice(0, 340)}`);
+  return response;
+}
+
+const application = { name:"Тестовый турист", contact:"demo@example.com", consent:true };
+const booking = { travelers:["Тестовый турист"], contact:"demo@example.com", participants:1, consent:true };
+const create = async (path, data, auth = false) => (await call(path, { data:{ ...data, idempotencyKey:randomUUID() }, auth, status:201 })).json();
+const change = (path, action, auth = false, status = 200) => call(path.replace("/orders/", "/api/bookings/"), { data:{ action },auth,status });
+const contains = async (path, text, auth = true) => assert((await (await call(path, {auth})).text()).includes(text), `${path}: missing ${text}`);
+
+for (const path of ["/", "/tours", "/bus-tours", "/excursions", "/flights", "/visas", "/translations", "/custom-travel", "/agents", "/reviews", "/promotions", "/privacy", "/contacts/feedback"]) await call(path, {auth:false});
+const moved = await call("/contactsru", {status:308,auth:false});
+assert(moved.headers.get("location")?.endsWith("/contacts"));
+await contains(`/bus-tours?place=${encodeURIComponent("Гродно")}`,"Выходные в Гродно",false);
+const bus = await create("/api/requests", { ...application, service:"bus",offer:"grodno",adults:2,children:0 });
+await contains(bus.statusPath,"Выходные в Гродно",false);
+const visa = await create("/api/requests", { ...application, service:"visa",offer:"italy-tourist",contact:"+375 29 000 00 00" });
+await contains(visa.statusPath,"Спасибо за заявку!",false);
+const trans = { service:"translation",from:"Русский",to:"Английский",items:{passport:2,diploma:1},rush:true,certified:true };
+const quote = await (await call("/api/requests/quote", { data:trans,auth:false })).json();
+assert.equal(quote.total, 219);
+const translated = await create("/api/requests", { ...application,...trans });
+await contains(translated.statusPath,"Паспорт × 2",false);
+const custom = await create("/api/requests", { ...application,service:"custom",journey:"tour",place:"Грузия",from:"2027-06-14",to:"2027-06-20",adults:2,children:1,budget:4500,notes:"Тестовая поездка" });
+await contains(custom.statusPath,"Тестовая поездка",false);
+console.log("OK: sections, legacy redirect, bus tour, visa, translation, custom request");
+
+const excursion = { ...booking, kind:"excursion",offer:"castles-guide",date:"2027-06-14" };
+const hold = await create("/api/bookings", { ...excursion,participants:5,travelers:Array(5).fill("Тестовый турист"),acceptedPrice:400 });
+const more = { ...excursion, acceptedPrice:80, idempotencyKey:randomUUID() };
+const parallel = await Promise.all([more, { ...more,idempotencyKey:randomUUID() }].map((data) => fetch(new URL("/api/bookings",origin),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})));
+assert.deepEqual(parallel.map((item) => item.status).sort(),[201,409]);
+const last = await parallel.find((item) => item.status === 201).json();
+await contains(`${last.statusPath}/document`,"Ваучер",false);
+await change(hold.statusPath,"cancel");
+await change(last.statusPath,"cancel");
+
+const flight = { ...booking,kind:"flight",offer:"msq-ist-101",fare:"standard",date:"2027-06-14",returnDate:"2027-06-21",acceptedPrice:940 };
+await call("/api/bookings",{ data:{...flight,acceptedPrice:1,idempotencyKey:randomUUID()},auth:false,status:409 });
+const air = await create("/api/bookings",flight);
+await contains(air.statusPath,"Ожидает оплаты",false);
+await call(`${air.statusPath}/document`,{auth:false,status:404});
+await change(air.statusPath,"decline");
+await contains(air.statusPath,"Платёж отклонён",false);
+await change(air.statusPath,"delay");
+await contains(air.statusPath,"Платёж обрабатывается",false);
+await change(air.statusPath,"pay");
+await change(air.statusPath,"pay");
+await contains(`${air.statusPath}/document`,"Маршрут-квитанция",false);
+await change(air.statusPath,"refund");
+await change(air.statusPath,"refund_confirm");
+await contains(air.statusPath,"Возвращено",false);
+console.log("OK: last seats, decline/delay/payment retry, ticket, refund");
+
+const signed = await fetch(new URL("/signin-with-chatgpt?return_to=/agents",origin),{redirect:"manual"});
+cookie = signed.headers.getSetCookie().map((entry) => entry.split(";")[0]).join("; ");
+assert(cookie, "Local Sites sign-in did not issue a test session");
+await call("/admin");
+await call("/api/agency",{ data:{ action:"demo" },auth:false,status:401 });
+const {id} = await (await call("/api/agency",{data:{action:"demo"}})).json();
+await contains("/agents","Демо-агентство");
+
+const registration = new FormData();
+const regName = `Тестовое агентство ${randomInt(100000,999999)}`;
+for (const [key,value] of Object.entries({ name:regName,unp:String(randomInt(100000000,999999999)), email:"agency@example.com",contactName:"Тестовый агент",phone:"+375 29 000 00 00" })) registration.set(key,value);
+registration.set("document", new Blob(["Демонстрационный договор"],{type:"text/plain"}),"sample.txt");
+await call("/api/agency/register",{form:registration,status:201});
+await contains("/admin",regName);
+
+const adminHtml = await (await call("/admin")).text();
+const pendingId = adminHtml.match(/href="\/api\/agency\/document\/([a-f0-9-]{36})"/)?.[1];
+assert(pendingId, "The pending registration should have a document");
+const document = await call(`/api/agency/document/${pendingId}`);
+assert((await document.text()).includes("Демонстрационный договор"));
+await call(`/api/agency/document/${pendingId}`,{auth:false,status:401});
+await call("/api/agency",{data:{action:"review",id:pendingId,status:"approved"}});
+
+const agencyPrice = { ...booking, kind:"tour",offer:"antalya-sea",date:"2027-06-14",agencyId:id,acceptedPrice:1620 };
+const agentOrder = await create("/api/bookings",agencyPrice,true);
+await contains(agentOrder.statusPath,"Ожидает подтверждения");
+await call(agentOrder.statusPath,{auth:false,status:404});
+await change(agentOrder.statusPath,"supplier_price",true);
+await contains(agentOrder.statusPath,"Нужно согласовать цену");
+await change(agentOrder.statusPath,"confirm_price",true);
+await contains(`${agentOrder.statusPath}/document?kind=invoice`,"Счёт на оплату");
+await change(agentOrder.statusPath,"cancel",true);
+await contains(`/agents/orders?agency=${id}&status=cancelled`, "Неделя в Анталье");
+const agentAir = await create("/api/bookings",{...flight,agencyId:id},true);
+await change(agentAir.statusPath,"pay",true);
+await contains(`${agentAir.statusPath}/document`,"Маршрут-квитанция");
+await change(agentAir.statusPath,"refund",true);
+await change(agentAir.statusPath,"refund_confirm",true);
+const selection = await (await call("/api/agency",{data:{action:"selection",id,title:"Тестовая подборка",offers:["tour:antalya-sea","bus:grodno"]},status:201})).json();
+await contains(selection.path,"Неделя в Анталье",false);
+const agencyVisa = await create("/api/requests",{...application,service:"visa",offer:"italy-tourist",contact:"+375 29 000 00 00",agencyId:id},true);
+await call(agencyVisa.statusPath,{status:404,auth:false});
+console.log("OK: agent sign-in, document upload, approval, role isolation, price changes, agent ticket, share link");
+
+const code = `TEST${randomInt(10000,99999)}`;
+const catalog = {banner:"Проверка обновления",about:"VIP TOURS Travel",contacts:"Тестовые контакты",visaPrices:{"italy-tourist":230},translationPrices:{},excursionPrices:{},excursionSeats:{},excursionDates:{},excursionTitles:{},
+  promo:{code,active:true,audience:"agent",agencyId:id,mode:"fixed",value:25,minimum:100,starts:"2000-01-01",ends:"2099-12-31",limit:1,services:["tour"]}};
+await call("/api/admin/catalog",{data:catalog});
+await contains("/","Проверка обновления");
+const promoQuote = {service:"tour",offer:"antalya-sea",adults:2,children:0,promo:code};
+await call("/api/requests/quote",{data:promoQuote,status:400});
+const discount = await (await call("/api/requests/quote",{data:{...promoQuote,agencyId:id}})).json();
+assert.equal(discount.total,3215);
+await create("/api/requests",{...application,...promoQuote,agencyId:id},true);
+await call("/api/requests/quote",{data:{...promoQuote,agencyId:id},status:409});
+await call("/api/admin/catalog",{data:{...catalog,promo:{...catalog.promo,active:false}}});
+await call("/api/requests/quote",{data:{...promoQuote,agencyId:id},status:400});
+await contains("/admin",code);
+console.log("OK: catalog edits, audience, coupon limit, and deactivation");

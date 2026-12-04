@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { TravelChat } from "@/components/travel-chat";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ export default function RootLayout({
         <a className="skip-link" href="#content">К содержанию</a>
         <SiteHeader />
         <main id="content">{children}</main>
+        <TravelChat />
         <SiteFooter />
       </body>
     </html>

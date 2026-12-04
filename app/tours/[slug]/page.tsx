@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CalendarDays, Check, Clock3, MapPin, UsersRound } from "lucide-react";
 import { RequestForm } from "@/components/request-form";
+import { BookingForm } from "@/components/booking-form";
+import { activeAgency, visitScope } from "@/lib/stage-store";
 import { duration, getTour, groupSize, money, readCriteria, shortDate, toSearchParams, totalPrice } from "@/lib/tours";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -13,9 +15,11 @@ export default async function TourPage({ params, searchParams }: { params: Promi
   const tour = getTour((await params).slug);
   if (!tour) notFound();
   const query = toSearchParams(await searchParams);
+  const agencyId = query.get("agency");
+  const agency = agencyId ? await activeAgency(await visitScope(), agencyId) : undefined;
   const { adults, children } = readCriteria(query);
   const price = totalPrice(tour, adults, children);
-  const previous = query.has("format") ? `/tours?${query}` : "/tours";
+  const previous = query.has("format") || agency ? `/tours?${query}` : "/tours";
 
   return (
     <div className="container inner-page">
@@ -29,6 +33,7 @@ export default async function TourPage({ params, searchParams }: { params: Promi
           <p className="line-icon"><MapPin size={18} />{tour.place}</p>
           <h1>{tour.name}</h1>
           <p className="offer-summary">{tour.summary}</p>
+          {tour.hotel && <p className="page-intro">{tour.hotel} · рейтинг {tour.rating?.toLocaleString("ru-RU")} / 5</p>}
           <div className="search-summary">
             <span><CalendarDays size={17} />{shortDate(tour.departure)}</span>
             <span><Clock3 size={17} />{duration(tour.nights)}</span>
@@ -39,12 +44,12 @@ export default async function TourPage({ params, searchParams }: { params: Promi
             <ul>{tour.included.map((item) => <li key={item}><Check size={18} />{item}</li>)}</ul>
           </section>
         </article>
-        <aside className="request-panel panel" aria-label="Заявка на выбранный тур">
+        {agency ? <BookingForm kind="tour" offer={tour.slug} dates={[{ date: tour.departure }]} fares={[{ id: "", label: "Пакетный тур", price: tour.price }]} agencyId={agency.id} initialParticipants={adults + children} /> : <aside className="request-panel panel" aria-label="Заявка на выбранный тур">
           <p className="line-icon"><MapPin size={17} />Из г. {tour.city}</p>
           <p className="offer-price">{money(price)}</p>
           <p className="muted">За поездку · демонстрационная цена</p>
-          <RequestForm tourSlug={tour.slug} adults={adults} children={children} />
-        </aside>
+          <RequestForm tourSlug={tour.slug} adults={adults} childCount={children} />
+        </aside>}
       </div>
     </div>
   );

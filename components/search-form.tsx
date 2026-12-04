@@ -1,8 +1,9 @@
 import { cities, countries, type Criteria, formats } from "@/lib/tours";
 
-export function SearchForm({ criteria }: { criteria: Criteria }) {
+export function SearchForm({ criteria, agency }: { criteria: Criteria; agency?: string }) {
   return (
     <form className="search-form panel" action="/tours" method="get" aria-label="Параметры поиска">
+      {agency && <input type="hidden" name="agency" value={agency} />}
       <div className="search-fields">
         <label>Формат<select name="format" defaultValue={criteria.format}>
           {formats.map(({ value, label }) => <option key={value} value={value}>{value === "any" ? "Любой отдых" : label}</option>)}
@@ -21,6 +22,12 @@ export function SearchForm({ criteria }: { criteria: Criteria }) {
         <label>Дети<input name="children" type="number" min={0} max={4} defaultValue={criteria.children} required /></label>
         <label>Бюджет, BYN<input name="budget" type="number" min={0} max={100000} defaultValue={criteria.budget || ""} placeholder="Любой" /></label>
       </div>
+      <details className="filter-details" open={Boolean(criteria.hotel || criteria.meals || criteria.minRating)}><summary>Отель, питание и рейтинг</summary>
+        <div className="search-fields">
+          <label>Отель<input name="hotel" defaultValue={criteria.hotel} maxLength={80} placeholder="Название отеля" /></label>
+          <label>Питание<select name="meals" defaultValue={criteria.meals}><option value="">Любое</option><option value="all">Всё включено</option><option value="half">Завтрак и ужин</option><option value="breakfast">Завтраки</option></select></label>
+          <label>Рейтинг от<select name="minRating" defaultValue={criteria.minRating}><option value="0">Любой</option><option value="4">4</option><option value="4.3">4,3</option><option value="4.5">4,5</option></select></label>
+        </div></details>
       <button className="button button-primary" type="submit">Найти туры</button>
     </form>
   );

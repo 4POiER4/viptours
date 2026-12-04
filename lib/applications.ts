@@ -1,0 +1,121 @@
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { tourRequests } from "@/db/schema";
+import { busTours, languages, translationQuote, visaOptions, type CatalogSettings } from "./stage-data";
+import { fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
+import { getTour, isDate, totalPrice } from "./tours";
+
+const baseInput = {
+  idempotencyKey: z.string().uuid(), name: z.string().trim().min(2).max(70),
+  contact: z.string().trim().max(120), consent: z.literal(true), agencyId: z.string().uuid().optional(),
+};
+const adults = z.number().int().min(1).max(6);
+const children = z.number().int().min(0).max(4);
+const short = z.string().trim().min(1).max(100);
+const date = z.string().refine(isDate, "Укажите дату в календаре.");
+const promo = z.string().trim().max(30).default("");
+
+const applicationOptions = [
+  z.object({ service: z.literal("tour"), offer: short, adults, children, promo }),
+  z.object({ service: z.literal("bus"), offer: short, adults, children, promo }),
+  z.object({ service: z.literal("visa"), offer: short, promo }),
+  z.object({ service: z.literal("translation"), from: z.string(), to: z.string(), items: z.record(z.number().int().min(0).max(20)), rush: z.boolean(), certified: z.boolean(), promo }),
+  z.object({ service: z.literal("custom"), journey: z.enum(["tour", "excursion"]), place: short, from: date, to: date, adults, children, budget: z.number().int().min(0).max(100000), notes: z.string().trim().max(500), promo }),
+  z.object({ service: z.literal("feedback"), message: z.string().trim().min(8).max(500), promo }),
+] as const;
+
+const applicationQuote = z.discriminatedUnion("service", [...applicationOptions]);
+type ApplicationQuote = z.infer<typeof applicationQuote>;
+
+function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
+  switch (data.service) {
+    case "tour": {
+      const tour = getTour(data.offer);
+      if (!tour) throw new StageError("Выбранный тур больше не доступен.", 404);
+      return { slug: tour.slug, name: tour.name, destination: tour.place, date: tour.departure, nights: tour.nights, adults: data.adults, children: data.children, price: totalPrice(tour, data.adults, data.children), details: "" };
+    }
+    case "bus": {
+      const offer = busTours.find((item) => item.slug === data.offer);
+      if (!offer) throw new StageError("Маршрут не найден.", 404);
+      return { slug: offer.slug, name: offer.name, destination: offer.route, date: offer.date, nights: offer.days - 1, adults: data.adults, children: data.children, price: offer.price * (data.adults + data.children), details: "" };
+    }
+    case "visa": {
+      const option = visaOptions.find(({ id }) => id === data.offer);
+      if (!option) throw new StageError("Выберите страну и вид визы.");
+      return { slug: option.id, name: "Визовая консультация", destination: option.country, date: "", nights: 0, adults: 1, children: 0, price: catalog.visaPrices[option.id] ?? option.price, details: option.type };
+    }
+    case "translation": {
+      if (data.from === data.to || !languages.includes(data.from) || !languages.includes(data.to)) throw new StageError("Выберите разные исходный и целевой языки.");
+      const items = translationQuote(data.items, data.rush, data.certified, catalog);
+      if (!items.length) throw new StageError("Укажите количество хотя бы для одного документа.");
+      const list = items.map(({ name, quantity, total }) => `${name} × ${quantity} — ${total} BYN`).join(", ");
+      return { slug: "translation", name: "Перевод документов", destination: `${data.from} → ${data.to}`, date: "", nights: 0, adults: 1, children: 0, price: items.reduce((sum, item) => sum + item.total, 0), details: `${list}. ${data.rush ? "Срочно." : "Стандартный срок."}${data.certified ? " С заверением." : ""}` };
+    }
+    case "custom": {
+      if (data.to < data.from) throw new StageError("Дата окончания должна быть позже даты начала или совпадать с ней.");
+      return { slug: "custom", name: data.journey === "tour" ? "Индивидуальный тур" : "Индивидуальная экскурсия", destination: data.place, date: data.from, nights: 0, adults: data.adults, children: data.children, price: 0, details: `Период до ${data.to}. ${data.budget ? `Бюджет ${data.budget} BYN. ` : ""}${data.notes}` };
+    }
+    case "feedback": return { slug: "feedback", name: "Обращение в VIP TOURS", destination: "", date: "", nights: 0, adults: 1, children: 0, price: 0, details: data.message };
+  }
+}
+
+function normalizedBody(raw: unknown) {
+  if (raw && typeof raw === "object" && "tourSlug" in raw && !("service" in raw)) {
+    return { ...raw, service: "tour", offer: raw.tourSlug };
+  }
+  return raw;
+}
+
+export async function applicationPrice(raw: unknown) {
+  const form = normalizedBody(raw);
+  const result = applicationQuote.safeParse(form);
+  if (!result.success) throw new StageError("Проверьте параметры услуги.");
+  const scope = await visitScope();
+  const agentId = form && typeof form === "object" && "agencyId" in form && typeof form.agencyId === "string" ? form.agencyId : undefined;
+  const agency = await requestedAgency(scope, agentId);
+  const catalog = await readCatalog(scope);
+  const offer = offerDetails(result.data, catalog);
+  const coupon = promoQuote(catalog, result.data.promo, result.data.service, offer.price, agency?.id);
+  return { data: result.data, scope, agencyId: agency?.id ?? null, offer, coupon };
+}
+
+export async function createApplication(raw: unknown) {
+  const base = z.object(baseInput).safeParse(raw);
+  if (!base.success) throw new StageError("Укажите имя и подтвердите отправку тестовой заявки.");
+  if (!validContact(base.data.contact)) throw new StageError("Укажите корректный телефон или email.");
+  const { idempotencyKey, name, contact } = base.data;
+  const scope = await visitScope();
+  const normalized = normalizedBody(raw);
+  const selection = applicationQuote.safeParse(normalized);
+  if (!selection.success) throw new StageError("Проверьте параметры услуги.");
+  if (selection.data.service === "visa" && contact.includes("@")) throw new StageError("Для визовой консультации укажите телефон.");
+  const agency = await requestedAgency(scope, base.data.agencyId);
+  const key = await fingerprint([scope, agency?.id, selection.data, name, contact]);
+  const legacyKey = raw && typeof raw === "object" && "tourSlug" in raw && selection.data.service === "tour" && !agency
+    ? await fingerprint([selection.data.offer, selection.data.adults, selection.data.children, name, contact]) : undefined;
+  const db = getDb();
+  const existing = async () => {
+    const row = await db.query.tourRequests.findFirst({ where: eq(tourRequests.idempotencyKey, idempotencyKey), columns: { reference: true, statusToken: true, fingerprint: true } });
+    if (!row) return null;
+    if (row.fingerprint !== key && row.fingerprint !== legacyKey) throw new StageError("Данные предыдущей попытки изменились. Повторите отправку.", 409);
+    return { reference: row.reference, statusPath: `/request-status/${row.statusToken}`, created: false };
+  };
+  const prior = await existing();
+  if (prior) return prior;
+
+  const { offer, coupon } = await applicationPrice(raw);
+  const reference = makeReference("VT");
+  const token = idToken();
+  const insertion = await db.run(sql`INSERT INTO tour_requests
+    (reference, status_token, idempotency_key, fingerprint, tour_slug, tour_name, destination, departure,
+      nights, adults, children, total_byn, name, contact, created_at, service, details, scope, agency_id, promo, discount)
+    SELECT ${reference}, ${token}, ${idempotencyKey}, ${key}, ${offer.slug}, ${offer.name}, ${offer.destination}, ${offer.date},
+      ${offer.nights}, ${offer.adults}, ${offer.children}, ${coupon.total}, ${name}, ${contact}, ${new Date().toISOString()},
+      ${selection.data.service}, ${offer.details}, ${scope}, ${agency?.id ?? null}, ${coupon.code || null}, ${coupon.discount}
+    WHERE ${promoCapacity(scope, coupon.code, coupon.limit)} ON CONFLICT(idempotency_key) DO NOTHING`);
+  if (insertion.meta.changes) return { reference, statusPath: `/request-status/${token}`, created: true };
+  const repeated = await existing();
+  if (repeated) return repeated;
+  throw new StageError("Лимит применений промокода исчерпан.", 409);
+}

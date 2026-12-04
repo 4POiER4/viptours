@@ -3,8 +3,9 @@ import { type Criteria, duration, getTour, money, queryString, shortDate, totalP
 
 type Tour = NonNullable<ReturnType<typeof getTour>>;
 
-export function TourCard({ tour, adults, children, criteria }: { tour: Tour; adults: number; children: number; criteria?: Criteria }) {
-  const query = criteria ? queryString(criteria) : new URLSearchParams({ adults: String(adults), children: String(children) }).toString();
+export function TourCard({ tour, adults, childCount: children, criteria, agency }: { tour: Tour; adults: number; childCount: number; criteria?: Criteria; agency?: string }) {
+  const query = criteria ? new URLSearchParams(queryString(criteria)) : new URLSearchParams({ adults: String(adults), children: String(children) });
+  if (agency) query.set("agency", agency);
   const href = `/tours/${tour.slug}?${query}`;
   return (
     <article className="tour-card">
@@ -16,6 +17,7 @@ export function TourCard({ tour, adults, children, criteria }: { tour: Tour; adu
       <div className="tour-body">
         <p className="line-icon"><MapPin size={16} />{tour.place}</p>
         <h3><a href={href}>{tour.name}</a></h3>
+        {tour.hotel && <p className="line-icon">{tour.hotel} · {tour.rating?.toLocaleString("ru-RU")} / 5</p>}
         <p className="line-icon"><CalendarDays size={16} />{shortDate(tour.departure)} · {duration(tour.nights)} · из г. {tour.city}</p>
         <div className="tour-bottom">
           <div><small>За поездку</small><strong>{money(totalPrice(tour, adults, children))}</strong></div>

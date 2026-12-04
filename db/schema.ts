@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const tourRequests = sqliteTable("tour_requests", {
   reference: text("reference").primaryKey(),
@@ -16,4 +16,82 @@ export const tourRequests = sqliteTable("tour_requests", {
   name: text("name").notNull(),
   contact: text("contact").notNull(),
   createdAt: text("created_at").notNull(),
+  service: text("service").notNull().default("tour"),
+  details: text("details").notNull().default(""),
+  scope: text("scope").notNull().default("sample"),
+  agencyId: text("agency_id"),
+  promo: text("promo"),
+  discount: integer("discount").notNull().default(0),
+});
+
+export const agencies = sqliteTable("stage_agencies", {
+  id: text("id").primaryKey(),
+  owner: text("owner").notNull(),
+  name: text("name").notNull(),
+  unp: text("unp").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  contactName: text("contact_name").notNull(),
+  status: text("status", { enum: ["pending", "approved", "declined"] }).notNull(),
+  document: text("document"),
+  createdAt: text("created_at").notNull(),
+}, (table) => [uniqueIndex("stage_agencies_owner_unp").on(table.owner, table.unp)]);
+
+export const reservations = sqliteTable("stage_reservations", {
+  reference: text("reference").primaryKey(),
+  token: text("token").notNull().unique(),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  fingerprint: text("fingerprint").notNull(),
+  scope: text("scope").notNull(),
+  agencyId: text("agency_id"),
+  kind: text("kind", { enum: ["excursion", "flight", "tour", "bus"] }).notNull(),
+  offer: text("offer").notNull(),
+  name: text("name").notNull(),
+  route: text("route").notNull(),
+  departure: text("departure").notNull(),
+  fare: text("fare").notNull(),
+  returnDate: text("return_date"),
+  participants: integer("participants").notNull(),
+  travelers: text("travelers").notNull(),
+  contact: text("contact").notNull(),
+  originalPrice: integer("original_price").notNull(),
+  price: integer("price").notNull(),
+  promo: text("promo"),
+  discount: integer("discount").notNull().default(0),
+  pendingPrice: integer("pending_price"),
+  status: text("status", { enum: ["pending", "price_changed", "confirmed", "rejected", "cancelled"] }).notNull(),
+  payment: text("payment", { enum: ["none", "unpaid", "processing", "declined", "paid", "refund_requested", "refunded"] }).notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [index("stage_reservations_agency").on(table.agencyId), index("stage_reservations_capacity").on(table.scope, table.offer, table.departure, table.status)]);
+
+export const settings = sqliteTable("stage_settings", {
+  key: text("key").primaryKey(),
+  scope: text("scope").notNull(),
+  value: text("value").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [index("stage_settings_scope").on(table.scope)]);
+
+export const auditEvents = sqliteTable("stage_audit_events", {
+  id: text("id").primaryKey(),
+  scope: text("scope").notNull(),
+  entity: text("entity").notNull(),
+  event: text("event").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (table) => [index("stage_audit_events_scope").on(table.scope, table.createdAt)]);
+
+export const selections = sqliteTable("stage_selections", {
+  id: text("id").primaryKey(),
+  agencyId: text("agency_id").notNull(),
+  title: text("title").notNull(),
+  offers: text("offers").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const agencyMembers = sqliteTable("stage_agency_members", {
+  id: text("id").primaryKey(),
+  agencyId: text("agency_id").notNull(),
+  email: text("email").notNull(),
+  role: text("role", { enum: ["agent", "viewer"] }).notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
 });

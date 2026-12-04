@@ -25,11 +25,14 @@ export type Criteria = {
   adults: number;
   children: number;
   budget: number;
+  hotel: string;
+  meals: string;
+  minRating: number;
 };
 
 export const defaultCriteria: Criteria = {
   format: "sea", country: "turkey", city: "Минск", from: "2027-06-14", to: "2027-06-21",
-  minNights: 7, maxNights: 10, adults: 2, children: 0, budget: 5000,
+  minNights: 7, maxNights: 10, adults: 2, children: 0, budget: 5000, hotel: "", meals: "", minRating: 0,
 };
 
 type Tour = {
@@ -48,6 +51,9 @@ type Tour = {
   tag: string;
   summary: string;
   included: string[];
+  hotel?: string;
+  meals?: string;
+  rating?: number;
 };
 
 export const tours: Tour[] = [
@@ -55,20 +61,20 @@ export const tours: Tour[] = [
     slug: "antalya-sea", name: "Неделя в Анталье", place: "Анталья, Турция", country: "turkey", city: "Минск",
     format: "sea", departure: "2027-06-14", nights: 7, price: 1620, childPrice: 920,
     image: "/images/antalya.webp", imageAlt: "Песчаный пляж у бирюзового моря",
-    tag: "Всё включено", summary: "Пляжный отдых с прямым перелётом из Минска, отелем у моря и свободным временем для прогулок по городу.",
+    tag: "Всё включено", hotel: "Демо отель Antalya Beach", meals: "all", rating: 4.4, summary: "Пляжный отдых с прямым перелётом из Минска, отелем у моря и свободным временем для прогулок по городу.",
     included: ["Перелёт из Минска и обратно", "7 ночей в отеле 4 звезды", "Питание «всё включено»", "Групповой трансфер"],
   },
   {
     slug: "side-family", name: "Отдых в Сиде", place: "Сиде, Турция", country: "turkey", city: "Минск",
     format: "sea", departure: "2027-06-17", nights: 8, price: 1890, childPrice: 1030,
-    image: "/images/side.webp", imageAlt: "Морской берег на закате", tag: "Семейный отдых",
+    image: "/images/side.webp", imageAlt: "Морской берег на закате", tag: "Семейный отдых", hotel: "Демо отель Side Family", meals: "half", rating: 4.5,
     summary: "Восемь ночей на побережье. Можно провести день на пляже или съездить в исторический центр Сиде.",
     included: ["Перелёт из Минска и обратно", "8 ночей в отеле", "Завтраки и ужины", "Групповой трансфер"],
   },
   {
     slug: "kemer-coast", name: "Море и горы Кемера", place: "Кемер, Турция", country: "turkey", city: "Минск",
     format: "sea", departure: "2027-06-20", nights: 7, price: 1780, childPrice: 980,
-    image: "/images/resort.webp", imageAlt: "Зона отдыха у бассейна", tag: "Отель с бассейном",
+    image: "/images/resort.webp", imageAlt: "Зона отдыха у бассейна", tag: "Отель с бассейном", hotel: "Демо отель Kemer Coast", meals: "breakfast", rating: 4.2,
     summary: "Неделя между морем и горами. Достаточно времени для отдыха у воды и прогулок по окрестностям.",
     included: ["Перелёт из Минска и обратно", "7 ночей в отеле", "Завтраки", "Групповой трансфер"],
   },
@@ -123,6 +129,9 @@ export function readCriteria(query: URLSearchParams): Criteria {
     adults: numberParam(query.get("adults"), 2, 1, 6),
     children: numberParam(query.get("children"), 0, 0, 4),
     budget: query.get("budget") === "" ? 0 : numberParam(query.get("budget"), 5000, 0, 100000),
+    hotel: (query.get("hotel") ?? "").trim().slice(0, 80),
+    meals: query.get("meals") ?? "",
+    minRating: Math.max(0, Math.min(5, Number(query.get("minRating")) || 0)),
   };
 }
 
@@ -152,6 +161,8 @@ export function findTours(criteria: Criteria) {
     (criteria.country === "any" || tour.country === criteria.country) &&
     tour.city === criteria.city && tour.departure >= criteria.from && tour.departure <= criteria.to &&
     tour.nights >= criteria.minNights && tour.nights <= criteria.maxNights &&
+    (!criteria.hotel || tour.hotel?.toLowerCase().includes(criteria.hotel.toLowerCase())) &&
+    (!criteria.meals || tour.meals === criteria.meals) && (!criteria.minRating || (tour.rating ?? 0) >= criteria.minRating) &&
     (!criteria.budget || totalPrice(tour, criteria.adults, criteria.children) <= criteria.budget)
   ));
 }

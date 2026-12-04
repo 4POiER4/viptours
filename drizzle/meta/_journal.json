@@ -8,6 +8,13 @@
       "when": 1796410987686,
       "tag": "0000_daffy_mastermind",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796412536714,
+      "tag": "0001_stage_acceptance",
+      "breakpoints": true
     }
   ]
 }

@@ -41,7 +41,7 @@ export function SiteFooter() {
         <Brand />
         <nav aria-label="Информация">
           <a href="/about">О компании</a><a href="/promotions">Акции</a>
-          <a href="/contacts">Контакты</a><a href="/privacy">Данные на стенде</a>
+          <a href="/reviews">Отзывы</a><a href="/contacts">Контакты</a><a href="/privacy">Данные на стенде</a>
         </nav>
         <p>Тестовый стенд.<br />Предложения и цены демонстрационные.</p>
       </div>
