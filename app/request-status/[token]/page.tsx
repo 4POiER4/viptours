@@ -22,6 +22,7 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
   if (request.agencyId && !await activeAgency(await visitScope(), request.agencyId)) notFound();
   const consultation = request.service === "visa" || request.service === "translation";
   const trip = ["tour", "bus", "custom"].includes(request.service);
+  const flight = request.service === "flight";
 
   return (
     <div className="container inner-page status-page">
@@ -30,10 +31,11 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
         <p className="status-label">Заявка {request.reference}</p>
         <h1>{consultation ? "Спасибо за заявку!" : "Тестовая заявка принята"}</h1>
         {consultation && <p>Наш менеджер свяжется с вами в ближайшее время.</p>}
+        {flight && <p>Менеджер проверяет наличие мест и согласовывает итоговую цену по телефону. В тестовом режиме заявка сохраняется на стенде.</p>}
         <p>Тестовая заявка сохранена. Сохраните ссылку, чтобы снова открыть её статус.</p>
         <dl>
           <div><dt>{trip ? "Поездка" : "Услуга"}</dt><dd>{request.tourName}{request.destination ? ` · ${request.destination}` : ""}</dd></div>
-          {request.departure && <div><dt>{request.service === "custom" ? "Начало поездки" : "Дата выезда"}</dt><dd>{shortDate(request.departure)}{request.service !== "custom" ? ` · ${duration(request.nights)}` : ""}</dd></div>}
+          {request.departure && <div><dt>{flight ? "Дата вылета" : request.service === "custom" ? "Начало поездки" : "Дата выезда"}</dt><dd>{shortDate(request.departure)}{(request.service === "tour" || request.service === "bus") && ` · ${duration(request.nights)}`}</dd></div>}
           {trip && <div><dt>Туристы</dt><dd>{groupSize(request.adults, request.children)}</dd></div>}
           {request.discount > 0 && <div><dt>Скидка по промокоду</dt><dd>{money(request.discount)}</dd></div>}
           {request.totalByn > 0 && <div><dt>Предварительная стоимость</dt><dd>{money(request.totalByn)}</dd></div>}

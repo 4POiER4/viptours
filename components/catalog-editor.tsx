@@ -24,6 +24,7 @@ export function CatalogEditor({ catalog, agencyChoices }: { catalog: CatalogSett
         limit: priceField(form, "limit"), services: form.getAll("services").map(String) };
       await postStage("/api/admin/catalog", {
         banner: textField(form, "banner"), about: textField(form, "about"), contacts: textField(form, "contacts"),
+        flightMarkup: priceField(form, "flightMarkup"),
         visaPrices: Object.fromEntries(visaOptions.map(({ id }) => [id, priceField(form, id)])),
         translationPrices: Object.fromEntries(documents.map(({ id }) => [id, priceField(form, id)])),
         excursionPrices: Object.fromEntries(excursions.map(({ slug }) => [slug, priceField(form, `${slug}-price`)])),
@@ -46,6 +47,7 @@ export function CatalogEditor({ catalog, agencyChoices }: { catalog: CatalogSett
       <label>О компании<textarea name="about" defaultValue={catalog.about} maxLength={1500} rows={3} required /></label>
       <label>Контакты<textarea name="contacts" defaultValue={catalog.contacts} maxLength={1000} rows={3} required /></label>
     </div></details>
+    <details><summary>Авиабилеты</summary><label>Сервисный сбор<select name="flightMarkup" defaultValue={catalog.flightMarkup ?? 10}><option value="10">10%</option><option value="15">15%</option></select></label></details>
     <details><summary>Тарифы виз и переводов</summary><div className="stage-fields">
       <div className="two-fields">{visaOptions.map((option) => <label key={option.id}>{option.country} · {option.type}<input type="number" name={option.id} min={1} max={100000} defaultValue={catalog.visaPrices[option.id] ?? option.price} required /></label>)}</div>
       <div className="two-fields">{documents.map((document) => <label key={document.id}>{document.name} · BYN за {document.unit}<input type="number" name={document.id} min={1} max={100000} defaultValue={catalog.translationPrices[document.id] ?? document.price} required /></label>)}</div>

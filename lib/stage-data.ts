@@ -42,6 +42,7 @@ export type CatalogSettings = {
   excursionSeats: Record<string, number>;
   excursionDates: Record<string, string[]>;
   excursionTitles?: Record<string, string>;
+  flightMarkup?: 10 | 15;
   coupons?: Record<string, Coupon>;
 };
 
@@ -49,6 +50,7 @@ export const baseCatalog: CatalogSettings = {
   banner: "", about: "VIP TOURS Travel — туры, экскурсии и индивидуальные поездки из Беларуси.",
   contacts: "Чтобы связаться с менеджером, оставьте заявку. На стенде обращение сохраняется как тестовое.",
   visaPrices: {}, translationPrices: {}, excursionPrices: {}, excursionSeats: {}, excursionDates: {},
+  flightMarkup: 10,
 };
 
 export type Coupon = {

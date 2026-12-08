@@ -3,8 +3,9 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
 import { busTours, languages, translationQuote, visaOptions, type CatalogSettings } from "./stage-data";
-import { fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
+import { fingerprint, flightMarkup, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
 import { getTour, isDate, totalPrice } from "./tours";
+import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
 
 const baseInput = {
   idempotencyKey: z.string().uuid(), name: z.string().trim().min(2).max(70),
@@ -23,6 +24,7 @@ const applicationOptions = [
   z.object({ service: z.literal("translation"), from: z.string(), to: z.string(), items: z.record(z.number().int().min(0).max(20)), rush: z.boolean(), certified: z.boolean(), promo }),
   z.object({ service: z.literal("custom"), journey: z.enum(["tour", "excursion"]), place: short, from: date, to: date, adults, children, budget: z.number().int().min(0).max(100000), notes: z.string().trim().max(500), promo }),
   z.object({ service: z.literal("feedback"), message: z.string().trim().min(8).max(500), promo }),
+  flightSearchSchema.extend({ service: z.literal("flight"), offer: z.string().max(100).default(""), expectedTotal: z.number().min(0).optional(), promo }),
 ] as const;
 
 const applicationQuote = z.discriminatedUnion("service", [...applicationOptions]);
@@ -57,6 +59,12 @@ function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
       return { slug: "custom", name: data.journey === "tour" ? "Индивидуальный тур" : "Индивидуальная экскурсия", destination: data.place, date: data.from, nights: 0, adults: data.adults, children: data.children, price: 0, details: `Период до ${data.to}. ${data.budget ? `Бюджет ${data.budget} BYN. ` : ""}${data.notes}` };
     }
     case "feedback": return { slug: "feedback", name: "Обращение в VIP TOURS", destination: "", date: "", nights: 0, adults: 1, children: 0, price: 0, details: data.message };
+    case "flight": {
+      if (!validFlightSearch(data)) throw new StageError("Проверьте маршрут и даты вылета.");
+      const quote = data.offer ? flightQuotes(data, catalog.flightMarkup ?? 10).find((item) => item.id === data.offer) : undefined;
+      if (data.offer && (!quote || quote.total !== data.expectedTotal)) throw new StageError("Предварительная цена изменилась. Обновите результаты поиска.", 409);
+      return { slug: quote?.id ?? "flight-request", name: "Подбор авиабилетов", destination: `${data.from} → ${data.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: quote?.total ?? 0, details: flightRequestDetails(data, quote) };
+    }
   }
 }
 
@@ -75,8 +83,9 @@ export async function applicationPrice(raw: unknown) {
   const agentId = form && typeof form === "object" && "agencyId" in form && typeof form.agencyId === "string" ? form.agencyId : undefined;
   const agency = await requestedAgency(scope, agentId);
   const catalog = await readCatalog(scope);
-  const offer = offerDetails(result.data, catalog);
-  const coupon = promoQuote(catalog, result.data.promo, result.data.service, offer.price, agency?.id);
+  const values = result.data.service === "flight" ? { ...catalog, flightMarkup: await flightMarkup(scope, catalog.flightMarkup) } : catalog;
+  const offer = offerDetails(result.data, values);
+  const coupon = promoQuote(catalog, result.data.service === "flight" ? "" : result.data.promo, result.data.service, offer.price, agency?.id);
   return { data: result.data, scope, agencyId: agency?.id ?? null, offer, coupon };
 }
 
@@ -90,6 +99,7 @@ export async function createApplication(raw: unknown) {
   const selection = applicationQuote.safeParse(normalized);
   if (!selection.success) throw new StageError("Проверьте параметры услуги.");
   if (selection.data.service === "visa" && contact.includes("@")) throw new StageError("Для визовой консультации укажите телефон.");
+  if (selection.data.service === "flight" && contact.includes("@")) throw new StageError("Укажите телефон, чтобы менеджер мог вам позвонить.");
   const agency = await requestedAgency(scope, base.data.agencyId);
   const key = await fingerprint([scope, agency?.id, selection.data, name, contact]);
   const legacyKey = raw && typeof raw === "object" && "tourSlug" in raw && selection.data.service === "tour" && !agency

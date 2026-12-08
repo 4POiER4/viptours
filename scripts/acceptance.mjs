@@ -35,6 +35,19 @@ const custom = await create("/api/requests", { ...application,service:"custom",j
 await contains(custom.statusPath,"Тестовая поездка",false);
 console.log("OK: sections, legacy redirect, bus tour, visa, translation, custom request");
 
+const flightLead = { ...application, contact:"+375 29 000 00 00", service:"flight", from:"Москва", to:"Минск", date:"2027-06-14", returnDate:"", passengers:1, cabin:"economy", time:"morning", offer:"demo-mow-msq-1", expectedTotal:330 };
+const flightFilter = new URLSearchParams({from:flightLead.from,to:flightLead.to,date:flightLead.date,time:"morning",cabin:"economy"});
+const resultHtml = await (await call(`/flights?${flightFilter}`,{auth:false})).text();
+assert(resultHtml.includes("09:15") && !resultHtml.includes("18:45") && resultHtml.includes("330"));
+await call("/api/requests",{data:{...flightLead,expectedTotal:1,idempotencyKey:randomUUID()},auth:false,status:409});
+await call("/api/requests",{data:{...flightLead,contact:"demo@example.com",idempotencyKey:randomUUID()},auth:false,status:400});
+const airfareRequest = await create("/api/requests",flightLead);
+await contains(airfareRequest.statusPath,"Менеджер проверяет наличие мест",false);
+await contains(airfareRequest.statusPath,"330",false);
+const manualFlight = await create("/api/requests",{...flightLead,to:"Рим",offer:"",expectedTotal:undefined});
+await contains(manualFlight.statusPath,"Москва → Рим",false);
+console.log("OK: flight filters, markup, phone callback, stale price, request for unlisted route");
+
 const excursion = { ...booking, kind:"excursion",offer:"castles-guide",date:"2027-06-14" };
 const hold = await create("/api/bookings", { ...excursion,participants:5,travelers:Array(5).fill("Тестовый турист"),acceptedPrice:400 });
 const more = { ...excursion, acceptedPrice:80, idempotencyKey:randomUUID() };
@@ -109,7 +122,18 @@ console.log("OK: agent sign-in, document upload, approval, role isolation, price
 const code = `TEST${randomInt(10000,99999)}`;
 const catalog = {banner:"Проверка обновления",about:"VIP TOURS Travel",contacts:"Тестовые контакты",visaPrices:{"italy-tourist":230},translationPrices:{},excursionPrices:{},excursionSeats:{},excursionDates:{},excursionTitles:{},
   promo:{code,active:true,audience:"agent",agencyId:id,mode:"fixed",value:25,minimum:100,starts:"2000-01-01",ends:"2099-12-31",limit:1,services:["tour"]}};
-await call("/api/admin/catalog",{data:catalog});
+await call("/api/admin/catalog",{data:{...catalog,flightMarkup:15}});
+const agentFlightLead = await create("/api/requests",{...flightLead,expectedTotal:345,agencyId:id},true);
+await contains("/admin",agentFlightLead.reference);
+await contains(`/agents/orders?agency=${id}`,"Подбор авиабилетов");
+if (process.env.VIPTOURS_TEST_SHARED_FLIGHTS === "1") {
+  await contains(`/flights?${flightFilter}`,"345",false);
+  const visitorLead = await create("/api/requests",{...flightLead,expectedTotal:345});
+  await contains("/admin",visitorLead.reference);
+} else {
+  const admin = await (await call("/admin")).text();
+  assert(!admin.includes(airfareRequest.reference), "An ordinary account must not see the guest's flight request");
+}
 await contains("/","Проверка обновления");
 const promoQuote = {service:"tour",offer:"antalya-sea",adults:2,children:0,promo:code};
 await call("/api/requests/quote",{data:promoQuote,status:400});
@@ -117,7 +141,7 @@ const discount = await (await call("/api/requests/quote",{data:{...promoQuote,ag
 assert.equal(discount.total,3215);
 await create("/api/requests",{...application,...promoQuote,agencyId:id},true);
 await call("/api/requests/quote",{data:{...promoQuote,agencyId:id},status:409});
-await call("/api/admin/catalog",{data:{...catalog,promo:{...catalog.promo,active:false}}});
+await call("/api/admin/catalog",{data:{...catalog,flightMarkup:10,promo:{...catalog.promo,active:false}}});
 await call("/api/requests/quote",{data:{...promoQuote,agencyId:id},status:400});
 await contains("/admin",code);
 console.log("OK: catalog edits, audience, coupon limit, and deactivation");

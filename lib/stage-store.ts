@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
@@ -68,6 +69,30 @@ export async function requestedAgency(scope: string, agencyId?: string, write = 
 export async function readCatalog(scope: string): Promise<CatalogSettings> {
   const row = await getDb().query.settings.findFirst({ where: eq(settings.key, `catalog:${scope}`) });
   return row ? { ...baseCatalog, ...JSON.parse(row.value) as CatalogSettings } : baseCatalog;
+}
+
+const sharedFlightCatalog = "flight-operations";
+
+function flightManagerEmails() {
+  return (env.FLIGHT_MANAGER_EMAILS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
+}
+
+export function isFlightManager(email: string) {
+  return flightManagerEmails().includes(email.trim().toLowerCase());
+}
+
+export async function flightMarkup(scope: string, previewMarkup?: 10 | 15) {
+  const configured = flightManagerEmails().length > 0;
+  if (!configured && previewMarkup !== undefined) return previewMarkup;
+  return (await readCatalog(configured ? sharedFlightCatalog : scope)).flightMarkup ?? 10;
+}
+
+export async function setSharedFlightMarkup(markup: 10 | 15, email: string) {
+  if (!isFlightManager(email)) return;
+  const key = `catalog:${sharedFlightCatalog}`;
+  const value = JSON.stringify({ flightMarkup: markup });
+  await getDb().insert(settings).values({ key, scope: sharedFlightCatalog, value, updatedAt: new Date().toISOString() })
+    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date().toISOString() } });
 }
 
 export function audit(scope: string, entity: string, event: string) {
