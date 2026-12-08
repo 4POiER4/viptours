@@ -17,7 +17,7 @@ export const flightSearchSchema = z.object({
 export type FlightSearch = z.infer<typeof flightSearchSchema>;
 
 export const defaultFlightSearch: FlightSearch = {
-  from: "Москва", to: "Минск", date: "2027-06-14", returnDate: "", passengers: 1, cabin: "economy", time: "any",
+  from: "Минск", to: "Санья", date: "2027-06-14", returnDate: "", passengers: 1, cabin: "economy", time: "any",
 };
 
 export function flightSearchParams(query: URLSearchParams, defaults = defaultFlightSearch) {

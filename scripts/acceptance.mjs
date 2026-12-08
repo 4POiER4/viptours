@@ -48,6 +48,20 @@ const manualFlight = await create("/api/requests",{...flightLead,to:"Рим",off
 await contains(manualFlight.statusPath,"Москва → Рим",false);
 console.log("OK: flight filters, markup, phone callback, stale price, request for unlisted route");
 
+if (process.env.VIPTOURS_TEST_INTERCITY === "1") {
+  const search = {from:"Минск",to:"Санья",date:"2027-06-14",returnDate:"",passengers:1,cabin:"economy",time:"any"};
+  const filter = new URLSearchParams(search);
+  const searchPage = await (await call(`/flights?${filter}`, {auth:false})).text();
+  assert(searchPage.includes("Источник: ИНТЕРСИТИ"));
+  const programId = searchPage.match(/href="\/flights\/(intercity-[a-f0-9]{20})\?/)?.[1];
+  assert(programId, "The Intercity result must link to the request form");
+  await contains(`/flights/${encodeURIComponent(programId)}?${filter}`, "Цена по запросу", false);
+  const request = await create("/api/requests", {...application,...search,service:"flight",offer:programId,contact:"+375 29 000 00 00"});
+  await contains(request.statusPath, "Полётная программа ИНТЕРСИТИ", false);
+  await call("/api/requests",{data:{...application,...search,from:"Санья",to:"Минск",service:"flight",offer:programId,contact:"+375 29 000 00 00",idempotencyKey:randomUUID()},auth:false,status:409});
+  console.log("OK: Intercity source, route selection and unpriced application, wrong direction rejected");
+}
+
 const excursion = { ...booking, kind:"excursion",offer:"castles-guide",date:"2027-06-14" };
 const hold = await create("/api/bookings", { ...excursion,participants:5,travelers:Array(5).fill("Тестовый турист"),acceptedPrice:400 });
 const more = { ...excursion, acceptedPrice:80, idempotencyKey:randomUUID() };

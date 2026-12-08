@@ -4,6 +4,7 @@ import { cabinNames, defaultFlightSearch, flightQuotes, flightRequestDetails, fl
 import { flights } from "@/lib/stage-data";
 import { activeAgency, flightMarkup, visitScope } from "@/lib/stage-store";
 import { money, shortDate, toSearchParams } from "@/lib/tours";
+import { intercityFlightProgram, intercityProgramUrl, matchingFlightPrograms, programOfferPrefix } from "@/lib/intercity-program";
 
 export const dynamic = "force-dynamic";
 
@@ -18,18 +19,22 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
   const agencyId = query.get("agency");
   const agency = agencyId ? await activeAgency(scope, agencyId) : undefined;
   if (agencyId && !agency) notFound();
-  const quote = slug === "request" ? undefined : flightQuotes(search, await flightMarkup(scope)).find((item) => item.id === slug);
+  const isProgram = slug.startsWith(programOfferPrefix);
+  const program = isProgram ? matchingFlightPrograms(await intercityFlightProgram(), search).find((item) => item.id === slug) : undefined;
+  const quote = slug === "request" || isProgram ? undefined : flightQuotes(search, await flightMarkup(scope)).find((item) => item.id === slug);
   const back = `/flights?${flightSearchQuery(search, agency?.id ?? "")}`;
-  if (slug !== "request" && !quote) redirect(back);
+  if (slug !== "request" && !quote && !program) redirect(back);
 
   return <div className="container inner-page"><a className="back-link" href={back}>К результатам поиска</a><div className="offer-layout">
     <article className="offer-content"><div className="offer-photo"><img src="/images/flight.webp" alt="Крыло самолёта над облаками" width={730} height={410} /></div>
       <h1>{search.from} → {search.to}</h1><p className="page-intro">{shortDate(search.date)} · {cabinNames[search.cabin]}</p>
-      <section className="panel included"><h2>Ваш перелёт</h2><p>{flightRequestDetails(search, quote)}</p>
+      <section className="panel included"><h2>Параметры заявки</h2><p>{flightRequestDetails(search, quote)}</p>
+        {program && <p>{program.carrier} · {program.period}. <a className="text-link" href={intercityProgramUrl}>Полётная программа ИНТЕРСИТИ</a></p>}
+        {program && <p><strong>Цена по запросу</strong></p>}
         {quote && <p className="price-line"><span>Предварительно за всех, с сервисным сбором</span><strong>{money(quote.total)}</strong></p>}
         <p>Менеджер проверит рейс и наличие мест, затем согласует итоговую стоимость по телефону.</p>
       </section>
     </article>
-    <FlightRequestForm search={search} offer={quote?.id} expectedTotal={quote?.total} agencyId={agency?.id} />
+    <FlightRequestForm search={search} offer={program?.id ?? quote?.id} expectedTotal={quote?.total} agencyId={agency?.id} />
   </div></div>;
 }

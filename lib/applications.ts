@@ -6,6 +6,7 @@ import { busTours, languages, translationQuote, visaOptions, type CatalogSetting
 import { fingerprint, flightMarkup, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
 import { getTour, isDate, totalPrice } from "./tours";
 import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
+import { intercityFlightProgram, matchingFlightPrograms, programOfferPrefix } from "./intercity-program";
 
 const baseInput = {
   idempotencyKey: z.string().uuid(), name: z.string().trim().min(2).max(70),
@@ -30,7 +31,7 @@ const applicationOptions = [
 const applicationQuote = z.discriminatedUnion("service", [...applicationOptions]);
 type ApplicationQuote = z.infer<typeof applicationQuote>;
 
-function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
+async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
   switch (data.service) {
     case "tour": {
       const tour = getTour(data.offer);
@@ -61,6 +62,11 @@ function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
     case "feedback": return { slug: "feedback", name: "Обращение в VIP TOURS", destination: "", date: "", nights: 0, adults: 1, children: 0, price: 0, details: data.message };
     case "flight": {
       if (!validFlightSearch(data)) throw new StageError("Проверьте маршрут и даты вылета.");
+      if (data.offer.startsWith(programOfferPrefix)) {
+        const program = matchingFlightPrograms(await intercityFlightProgram(), data).find((item) => item.id === data.offer);
+        if (!program) throw new StageError("Полётная программа обновилась. Повторите поиск или оставьте заявку на подбор.", 409);
+        return { slug: program.id, name: "Подбор авиабилетов", destination: `${program.from} → ${program.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: 0, details: `Полётная программа ИНТЕРСИТИ · ${program.carrier} · ${program.period}. ${flightRequestDetails(data, undefined)}` };
+      }
       const quote = data.offer ? flightQuotes(data, catalog.flightMarkup ?? 10).find((item) => item.id === data.offer) : undefined;
       if (data.offer && (!quote || quote.total !== data.expectedTotal)) throw new StageError("Предварительная цена изменилась. Обновите результаты поиска.", 409);
       return { slug: quote?.id ?? "flight-request", name: "Подбор авиабилетов", destination: `${data.from} → ${data.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: quote?.total ?? 0, details: flightRequestDetails(data, quote) };
@@ -84,7 +90,7 @@ export async function applicationPrice(raw: unknown) {
   const agency = await requestedAgency(scope, agentId);
   const catalog = await readCatalog(scope);
   const values = result.data.service === "flight" ? { ...catalog, flightMarkup: await flightMarkup(scope, catalog.flightMarkup) } : catalog;
-  const offer = offerDetails(result.data, values);
+  const offer = await offerDetails(result.data, values);
   const coupon = promoQuote(catalog, result.data.service === "flight" ? "" : result.data.promo, result.data.service, offer.price, agency?.id);
   return { data: result.data, scope, agencyId: agency?.id ?? null, offer, coupon };
 }
