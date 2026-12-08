@@ -66,7 +66,7 @@ async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
       if (data.offer === flightEstimateId) {
         const estimate = flightEstimate(data);
         if (estimate.total !== data.expectedTotal) throw new StageError("Расчётная цена изменилась. Повторите поиск.", 409);
-        const details = `${flightRequestDetails(data, undefined)}. Расчётный бюджет со сбором ${flightEstimateMarkup}%.`;
+        const details = `${flightRequestDetails(data, undefined)}. Расчётный бюджет со сбором ${flightEstimateMarkup}%. ${estimate.basis}`;
         return { slug: flightEstimateId, name: "Подбор авиабилетов", destination: `${data.from} → ${data.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: estimate.total, details };
       }
       if (data.offer.startsWith(programOfferPrefix)) {

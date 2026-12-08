@@ -68,6 +68,33 @@ assert.equal(await estimateTotal({...unknownLocation,expectedTotal:517.50}), 517
 await call("/api/requests/quote", {data:{...estimateSearch, to:estimateSearch.from,expectedTotal},auth:false,status:400});
 console.log("OK: flight estimate, round trip, business cabin, unknown city, server-side price and callback");
 
+const priceSamples = [
+  {from:"Минск", to:"Дубай", date:"2026-12-22", total:1974.70},
+  {from:"Минск", to:"Дубай", date:"2027-01-19", total:1671.17},
+  {from:"Минск", to:"Дубай", date:"2027-02-16", total:2337.54},
+  {from:"Стамбул", to:"Абу-Даби", date:"2026-12-22", total:718.71},
+  {from:"Стамбул", to:"Абу-Даби", date:"2027-01-19", total:474.49},
+  {from:"Стамбул", to:"Абу-Даби", date:"2027-02-16", total:621.02},
+  {from:"IST", to:"AUH", date:"2027-02-16", total:847.80},
+  {from:"Дубай", to:"Минск", date:"2027-02-16", total:851},
+  {from:"Минск", to:"Дубай", date:"2028-02-16", total:851},
+];
+const today = new Date().toISOString().slice(0, 10);
+for (const {total, ...params} of priceSamples.filter(({date}) => date >= today)) {
+  const data = {...estimateSearch, ...params, expectedTotal:total};
+  assert.equal(await estimateTotal(data), total, JSON.stringify(params));
+}
+const calibrationTrip = {...estimateSearch, from:"Минск", to:"Дубай", date:"2027-02-16", returnDate:"2027-03-04", expectedTotal:3188.54};
+if (calibrationTrip.date >= today) {
+  assert.equal(await estimateTotal(calibrationTrip), 3188.54);
+  const routeQuery = encodeFlight(calibrationTrip);
+  await contains(`/flights?${routeQuery}`, "Одна сторона оценена по сохранённой цене", false);
+  await contains(`/flights/route-estimate?${routeQuery}`, "Одна сторона оценена по сохранённой цене", false);
+  const lead = await create("/api/requests", {...application,...calibrationTrip,contact:flightLead.contact});
+  await contains(lead.statusPath, "Одна сторона оценена по сохранённой цене", false);
+}
+console.log("OK: monthly flight prices, airport selection, independent legs and fallback outside observed months");
+
 if (process.env.VIPTOURS_TEST_INTERCITY === "1") {
   const search = {from:"Минск",to:"Санья",date:"2027-06-14",returnDate:"",passengers:1,cabin:"economy",time:"any"};
   const filter = new URLSearchParams(search);

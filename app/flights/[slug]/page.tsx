@@ -37,6 +37,7 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
         {isProgram && !program && <p>Эта запись полётной программы сейчас недоступна. Можно оставить заявку на указанный маршрут.</p>}
         {quote && <p className="price-line"><span>Предварительно за всех, с сервисным сбором</span><strong>{money(quote.total)}</strong></p>}
         {estimate && <p className="price-line"><span>Расчётный бюджет за всех, со сбором {flightEstimateMarkup}%</span><strong>{money(estimate.total)}</strong></p>}
+        {estimate && <p>{estimate.basis}</p>}
         <p>Менеджер проверит рейс и наличие мест, затем согласует итоговую стоимость по телефону.</p>
       </section>
     </article>

@@ -57,7 +57,7 @@ export default async function FlightSearch({ searchParams }: { searchParams: Pro
         </div>
         <div>
           <p className="flight-estimate-price"><strong>{money(estimate.total)}</strong><span>за всех пассажиров</span></p>
-          {!estimate.basedOnDistance && <p>Общий ориентир. Менеджер уточнит города и маршрут.</p>}
+          <p>{estimate.basis}</p>
           <p>Расчётный бюджет со сбором {flightEstimateMarkup}%. Менеджер проверит рейсы, места и цену.</p>
           <a className="button button-primary" href={`/flights/${flightEstimateId}?${queryString}`}>Оставить заявку</a>
         </div>
