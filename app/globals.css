@@ -152,6 +152,18 @@ label > input:not([type="checkbox"]):not([type="radio"]), label > select {
 .search-form { padding: 1.05rem; margin-top: 1.24rem; }
 .search-fields { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; }
 .search-form > .button { margin-top: 1rem; }
+.flight-location { min-width: 0; }
+.flight-location-input { position: relative; margin-top: .36rem; }
+.flight-location-input input { width: 100%; min-width: 0; height: 44px; padding: .55rem 2.4rem .55rem .65rem; border: 1px solid #dcb7c9; border-radius: 10px; background: var(--white); color: var(--ink); font: inherit; }
+.flight-location-trigger { position: absolute; inset: 3px 3px 3px auto; display: grid; place-items: center; width: 34px; padding: 0; border: 0; border-radius: 7px; background: var(--white); color: var(--accent-dark); }
+.flight-location-trigger:hover, .flight-location-trigger[aria-expanded=true] { background: var(--light-rose); }
+.flight-location-popup { position: absolute; z-index: 20; inset: calc(100% + .35rem) auto auto 0; width: max(100%, 12rem); padding: .28rem; border: 1px solid var(--line); border-radius: 12px; background: var(--white); color: var(--ink); box-shadow: 0 10px 24px #3d203222; }
+.flight-location[data-location=to] .flight-location-popup { left: auto; right: 0; }
+.flight-location-list { max-height: min(17rem, 45vh); overflow: auto; overscroll-behavior: contain; }
+.flight-location-group { padding: .48rem .6rem .24rem; font-size: .85rem; font-weight: 720; color: var(--muted); }
+.flight-location-item { padding: .48rem .6rem; border-radius: 6px; cursor: pointer; }
+.flight-location-item:hover, .flight-location-item[aria-selected=true] { background: var(--light-rose); color: var(--accent-dark); }
+.flight-location-empty:not(:empty) { padding: .65rem; color: var(--muted); }
 .empty-state { margin-top: 1.6rem; padding: clamp(1rem, 3vw, 2rem); text-align: center; }
 .empty-state svg { color: var(--accent); margin-bottom: .65rem; }
 .empty-state p { margin: .65rem auto 1rem; color: var(--muted); }

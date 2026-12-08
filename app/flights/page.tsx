@@ -1,4 +1,5 @@
 import { Plane } from "lucide-react";
+import { FlightLocation } from "@/components/flight-location";
 import { cabinNames, defaultFlightSearch, flightCities, flightQuotes, flightSearchParams, flightSearchQuery, timeNames, validFlightSearch } from "@/lib/flight-quotes";
 import { flightMarkup, visitScope } from "@/lib/stage-store";
 import { money, shortDate, toSearchParams } from "@/lib/tours";
@@ -7,17 +8,23 @@ import { intercityFlightProgram, intercityProgramUrl, matchingFlightPrograms } f
 export const metadata = { title: "Авиабилеты" };
 export const dynamic = "force-dynamic";
 
+function countryLabel(country: string) {
+  return country === "ОАЭ" ? country : country.toLocaleLowerCase("ru").replace(/(^|[- ])\p{L}/gu, (part) => part.toLocaleUpperCase("ru"));
+}
+
 export default async function FlightSearch({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = toSearchParams(await searchParams);
   const parsed = flightSearchParams(query);
   const search = parsed.data ?? defaultFlightSearch;
   const agency = query.get("agency") ?? "";
   const valid = parsed.success && validFlightSearch(search);
-  const [snapshot, markup] = valid ? await Promise.all([intercityFlightProgram(), visitScope().then((scope) => flightMarkup(scope))]) : [null, 10] as const;
+  const snapshot = await intercityFlightProgram();
   const programs = valid ? matchingFlightPrograms(snapshot, search) : [];
-  const offers = valid && !programs.length ? flightQuotes(search, markup) : [];
-  const cities = [...new Set([...flightCities, ...(snapshot?.programs ?? []).flatMap((program) => [program.from, program.to])])];
-  const destinations = [...new Set([...cities, ...(snapshot?.programs ?? []).map((program) => program.country)])];
+  const offers = valid && !programs.length ? flightQuotes(search, await flightMarkup(await visitScope())) : [];
+  const cities = [...new Set([...flightCities, ...(snapshot?.programs ?? []).flatMap((program) => [program.from, program.to])])].sort((a, b) => a.localeCompare(b, "ru"));
+  const countries = [...new Set((snapshot?.programs ?? []).map(({ country }) => countryLabel(country)))].sort((a, b) => a.localeCompare(b, "ru"));
+  const cityGroup = { label: "Города", items: cities };
+  const destinationGroups = countries.length ? [{ label: "Страны", items: countries }, cityGroup] : [cityGroup];
   const queryString = flightSearchQuery(search, agency);
 
   return <div className="container inner-page">
@@ -26,10 +33,8 @@ export default async function FlightSearch({ searchParams }: { searchParams: Pro
     <form className="panel search-form" method="get">
       {agency && <input type="hidden" name="agency" value={agency} />}
       <div className="search-fields">
-        <label>Откуда<input name="from" list="flight-cities" maxLength={70} defaultValue={query.get("from") ?? search.from} required /></label>
-        <label>Куда<input name="to" list="flight-destinations" placeholder="Город или страна" maxLength={70} defaultValue={query.get("to") ?? search.to} required /></label>
-        <datalist id="flight-cities">{cities.map((city) => <option key={city} value={city} />)}</datalist>
-        <datalist id="flight-destinations">{destinations.map((destination) => <option key={destination} value={destination} />)}</datalist>
+        <FlightLocation name="from" label="Откуда" initialValue={query.get("from") ?? search.from} groups={[cityGroup]} />
+        <FlightLocation name="to" label="Куда" initialValue={query.get("to") ?? search.to} groups={destinationGroups} />
         <label>Дата вылета<input name="date" type="date" defaultValue={query.get("date") ?? search.date} required /></label>
         <label>Обратно, если нужно<input name="returnDate" type="date" defaultValue={query.get("returnDate") ?? search.returnDate} /></label>
         <label>Время вылета<select name="time" defaultValue={search.time}>{Object.entries(timeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
