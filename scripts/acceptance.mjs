@@ -48,6 +48,26 @@ const manualFlight = await create("/api/requests",{...flightLead,to:"Рим",off
 await contains(manualFlight.statusPath,"Москва → Рим",false);
 console.log("OK: flight filters, markup, phone callback, stale price, request for unlisted route");
 
+const estimateSearch = { service:"flight", offer:"route-estimate", from:"Москва", to:"Казань", date:"2027-06-14", returnDate:"", passengers:1, cabin:"economy", time:"morning" };
+const encodeFlight = ({ service, offer, ...search }) => new URLSearchParams(search);
+const estimateTotal = async (data) => (await (await call("/api/requests/quote", { data, auth:false })).json()).total;
+const expectedTotal = await estimateTotal({ ...estimateSearch, expectedTotal:276 });
+assert.equal(expectedTotal, 276, "Moscow–Kazan estimate includes the 15% service fee");
+const searchQuery = encodeFlight(estimateSearch);
+await contains(`/flights?${searchQuery}`, "/flights/route-estimate?", false);
+await contains(`/flights/route-estimate?${searchQuery}`, "276 BYN", false);
+await call("/api/requests", {data:{...application,...estimateSearch,contact:flightLead.contact,expectedTotal:1,idempotencyKey:randomUUID()},auth:false,status:409});
+const estimateRequest = await create("/api/requests", {...application,...estimateSearch,contact:flightLead.contact,expectedTotal});
+await contains(estimateRequest.statusPath, "Расчётный бюджет со сбором 15%", false);
+await contains(estimateRequest.statusPath, "276 BYN", false);
+const businessRoundTrip = { ...estimateSearch, returnDate:"2027-06-18", passengers:2, cabin:"business" };
+assert.equal(await estimateTotal({...businessRoundTrip,expectedTotal:expectedTotal*8}), expectedTotal*8);
+const unknownLocation = { ...estimateSearch, to:"Город вне справочника" };
+await contains(`/flights?${encodeFlight(unknownLocation)}`, "Общий ориентир", false);
+assert.equal(await estimateTotal({...unknownLocation,expectedTotal:517.50}), 517.50);
+await call("/api/requests/quote", {data:{...estimateSearch, to:estimateSearch.from,expectedTotal},auth:false,status:400});
+console.log("OK: flight estimate, round trip, business cabin, unknown city, server-side price and callback");
+
 if (process.env.VIPTOURS_TEST_INTERCITY === "1") {
   const search = {from:"Минск",to:"Санья",date:"2027-06-14",returnDate:"",passengers:1,cabin:"economy",time:"any"};
   const filter = new URLSearchParams(search);

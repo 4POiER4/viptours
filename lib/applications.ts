@@ -6,6 +6,7 @@ import { busTours, languages, translationQuote, visaOptions, type CatalogSetting
 import { fingerprint, flightMarkup, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
 import { getTour, isDate, totalPrice } from "./tours";
 import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
+import { flightEstimate, flightEstimateId, flightEstimateMarkup } from "./flight-estimate";
 import { intercityFlightProgram, matchingFlightPrograms, programOfferPrefix } from "./intercity-program";
 
 const baseInput = {
@@ -62,6 +63,12 @@ async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
     case "feedback": return { slug: "feedback", name: "Обращение в VIP TOURS", destination: "", date: "", nights: 0, adults: 1, children: 0, price: 0, details: data.message };
     case "flight": {
       if (!validFlightSearch(data)) throw new StageError("Проверьте маршрут и даты вылета.");
+      if (data.offer === flightEstimateId) {
+        const estimate = flightEstimate(data);
+        if (estimate.total !== data.expectedTotal) throw new StageError("Расчётная цена изменилась. Повторите поиск.", 409);
+        const details = `${flightRequestDetails(data, undefined)}. Расчётный бюджет со сбором ${flightEstimateMarkup}%.`;
+        return { slug: flightEstimateId, name: "Подбор авиабилетов", destination: `${data.from} → ${data.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: estimate.total, details };
+      }
       if (data.offer.startsWith(programOfferPrefix)) {
         const program = matchingFlightPrograms(await intercityFlightProgram(), data).find((item) => item.id === data.offer);
         if (!program) throw new StageError("Полётная программа обновилась. Повторите поиск или оставьте заявку на подбор.", 409);

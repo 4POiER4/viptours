@@ -257,6 +257,9 @@ label > input[type=file] { padding-block: .42rem; }
 .flight-results { display: grid; gap: .8rem; }
 .flight-row { display: grid; grid-template-columns: minmax(0,.82fr) minmax(0,1.18fr); gap: 1rem; padding: 1.15rem; }
 .flight-row h3 { margin-top: .42rem; }
+.flight-estimate h3 { overflow-wrap: anywhere; }
+.flight-estimate-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; }
+.flight-estimate-price strong { font-size: clamp(1.6rem, 3vw, 2.25rem); color: var(--accent-dark); }
 .flight-clock { display: flex; align-items: center; gap: .8rem; margin-top: .7rem; }
 .flight-clock strong { font-size: 1.42rem; }
 .flight-clock span { color: var(--muted); }

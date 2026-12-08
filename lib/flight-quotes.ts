@@ -4,7 +4,6 @@ import { isDate, shortDate } from "./tours";
 
 export const cabinNames = { economy: "Эконом", business: "Бизнес" };
 export const timeNames = { any: "Любое время", morning: "Утро · 06:00–11:59", day: "День · 12:00–17:59", evening: "Вечер · 18:00–23:59", night: "Ночь · 00:00–05:59" };
-export const flightCities = ["Москва", "Минск", "Стамбул", "Тбилиси"];
 
 const city = z.string().trim().min(2).max(70);
 const departureDate = z.string().refine(isDate);
