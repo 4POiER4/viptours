@@ -21,13 +21,14 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
   if (agencyId && !agency) notFound();
   const isProgram = slug.startsWith(programOfferPrefix);
   const program = isProgram ? matchingFlightPrograms(await intercityFlightProgram(), search).find((item) => item.id === slug) : undefined;
+  const selectedSearch = program ? { ...search, from: program.from, to: program.to } : search;
   const quote = slug === "request" || isProgram ? undefined : flightQuotes(search, await flightMarkup(scope)).find((item) => item.id === slug);
   const back = `/flights?${flightSearchQuery(search, agency?.id ?? "")}`;
   if (slug !== "request" && !quote && !isProgram) redirect(back);
 
   return <div className="container inner-page"><a className="back-link" href={back}>К результатам поиска</a><div className="offer-layout">
     <article className="offer-content"><div className="offer-photo"><img src="/images/flight.webp" alt="Крыло самолёта над облаками" width={730} height={410} /></div>
-      <h1>{search.from} → {search.to}</h1><p className="page-intro">{shortDate(search.date)} · {cabinNames[search.cabin]}</p>
+      <h1>{selectedSearch.from} → {selectedSearch.to}</h1><p className="page-intro">{shortDate(search.date)} · {cabinNames[search.cabin]}</p>
       <section className="panel included"><h2>Параметры заявки</h2><p>{flightRequestDetails(search, quote)}</p>
         {program && <p>{program.carrier} · {program.period}. <a className="text-link" href={intercityProgramUrl}>Полётная программа ИНТЕРСИТИ</a></p>}
         {program && <p><strong>Цена по запросу</strong></p>}
@@ -36,6 +37,6 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
         <p>Менеджер проверит рейс и наличие мест, затем согласует итоговую стоимость по телефону.</p>
       </section>
     </article>
-    <FlightRequestForm search={search} offer={program?.id ?? quote?.id} expectedTotal={quote?.total} agencyId={agency?.id} />
+    <FlightRequestForm search={selectedSearch} offer={program?.id ?? quote?.id} expectedTotal={quote?.total} agencyId={agency?.id} />
   </div></div>;
 }

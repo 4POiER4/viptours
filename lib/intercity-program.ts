@@ -7,14 +7,21 @@ import { isDate } from "./tours";
 
 export const intercityProgramUrl = "https://intercity.by/avia/flight_program/";
 export const programOfferPrefix = "intercity-";
-const cacheKey = "intercity:flight-program:v3";
+const cacheKey = "intercity:flight-program:v4";
 const hour = 60 * 60 * 1000;
 
-type Program = { id: string; from: string; to: string; carrier: string; period: string; starts?: string; ends?: string };
+type Program = { id: string; from: string; to: string; country: string; carrier: string; period: string; starts?: string; ends?: string };
 type ProgramSnapshot = { fetchedAt: string; programs: Program[] };
 
 function normalized(value: string) {
   return value.toLowerCase().replaceAll("ё", "е").trim();
+}
+
+const emirates = new Set(["оаэ", "о.а.э.", "объединенные арабские эмираты", "эмираты", "uae"]);
+
+function normalizedCountry(value: string) {
+  const country = normalized(value);
+  return emirates.has(country) ? "оаэ" : country;
 }
 
 function clean(value: string) {
@@ -51,18 +58,21 @@ async function extractFlightProgram(response: Response) {
     return text.includes("город прилета") && text.includes("город вылета") && text.includes("авиакомпания");
   }));
   const programs = new Map<string, Program>();
+  let country = "";
   for (const columns of result?.slice(1) ?? []) {
     if (columns.length < 4 || columns.length > 5) continue;
+    // The source combines the first column with rowspan when a country has several destinations.
+    if (columns.length === 5) country = columns[0];
     const [destination, from, schedule, carrier] = columns.slice(-4);
     const to = normalized(destination).includes("санья") ? "Санья" : destination.replace(/^о\.\s*/iu, "");
-    if (!from || !to || !carrier || !schedule || [from, to, carrier, schedule].some((item) => item.length > 100)) continue;
+    if (!country || !from || !to || !carrier || !schedule || [country, from, to, carrier, schedule].some((item) => item.length > 100)) continue;
     const key = await fingerprint([from, to, carrier].map(normalized));
     const id = `${programOfferPrefix}${key.slice(0, 20)}`;
     const dates = [...schedule.matchAll(/\b(\d{2})\.(\d{2})\.(20\d{2})\b/g)];
     const starts = dates[0] ? publishedDate(dates[0]) : undefined;
     const ends = dates[1] ? publishedDate(dates[1]) : schedule === dates[0]?.[0] ? starts : undefined;
     const period = schedule.replace(/круглогодично/iu, "круглый год");
-    programs.set(id, { id, from, to, carrier, period, starts, ends });
+    programs.set(id, { id, from, to, country, carrier, period, starts, ends });
   }
   return [...programs.values()];
 }
@@ -109,7 +119,8 @@ export async function intercityFlightProgram(): Promise<ProgramSnapshot | null> 
 
 export function matchingFlightPrograms(snapshot: ProgramSnapshot | null, search: FlightSearch) {
   const destination = normalized(search.to);
-  return (snapshot?.programs ?? []).filter(({ from, to, starts, ends }) => normalized(from) === normalized(search.from)
-    && (normalized(to) === destination || (normalized(to) === "санья" && destination === "хайнань"))
+  const countryDestination = normalizedCountry(search.to);
+  return (snapshot?.programs ?? []).filter(({ from, to, country, starts, ends }) => normalized(from) === normalized(search.from)
+    && (normalized(to) === destination || normalizedCountry(country) === countryDestination || (normalized(to) === "санья" && destination === "хайнань"))
     && (!starts || starts <= search.date) && (!ends || search.date <= ends));
 }

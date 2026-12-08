@@ -17,6 +17,7 @@ export default async function FlightSearch({ searchParams }: { searchParams: Pro
   const programs = valid ? matchingFlightPrograms(snapshot, search) : [];
   const offers = valid && !programs.length ? flightQuotes(search, markup) : [];
   const cities = [...new Set([...flightCities, ...(snapshot?.programs ?? []).flatMap((program) => [program.from, program.to])])];
+  const destinations = [...new Set([...cities, ...(snapshot?.programs ?? []).map((program) => program.country)])];
   const queryString = flightSearchQuery(search, agency);
 
   return <div className="container inner-page">
@@ -26,8 +27,9 @@ export default async function FlightSearch({ searchParams }: { searchParams: Pro
       {agency && <input type="hidden" name="agency" value={agency} />}
       <div className="search-fields">
         <label>Откуда<input name="from" list="flight-cities" maxLength={70} defaultValue={query.get("from") ?? search.from} required /></label>
-        <label>Куда<input name="to" list="flight-cities" maxLength={70} defaultValue={query.get("to") ?? search.to} required /></label>
+        <label>Куда<input name="to" list="flight-destinations" placeholder="Город или страна" maxLength={70} defaultValue={query.get("to") ?? search.to} required /></label>
         <datalist id="flight-cities">{cities.map((city) => <option key={city} value={city} />)}</datalist>
+        <datalist id="flight-destinations">{destinations.map((destination) => <option key={destination} value={destination} />)}</datalist>
         <label>Дата вылета<input name="date" type="date" defaultValue={query.get("date") ?? search.date} required /></label>
         <label>Обратно, если нужно<input name="returnDate" type="date" defaultValue={query.get("returnDate") ?? search.returnDate} /></label>
         <label>Время вылета<select name="time" defaultValue={search.time}>{Object.entries(timeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>

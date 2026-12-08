@@ -59,7 +59,18 @@ if (process.env.VIPTOURS_TEST_INTERCITY === "1") {
   const request = await create("/api/requests", {...application,...search,service:"flight",offer:programId,contact:"+375 29 000 00 00"});
   await contains(request.statusPath, "Полётная программа ИНТЕРСИТИ", false);
   await call("/api/requests",{data:{...application,...search,from:"Санья",to:"Минск",service:"flight",offer:programId,contact:"+375 29 000 00 00",idempotencyKey:randomUUID()},auth:false,status:409});
-  console.log("OK: Intercity source, route selection and unpriced application, wrong direction rejected");
+  const countrySearch = {...search,to:"оаэ"};
+  const countryFilter = new URLSearchParams(countrySearch);
+  const countryPage = (await (await call(`/flights?${countryFilter}`, {auth:false})).text()).replaceAll("<!-- -->", "");
+  const dubaiId = countryPage.match(/href="\/flights\/(intercity-[a-f0-9]{20})\?/)?.[1];
+  assert(countryPage.includes("Минск → Дубай") && dubaiId, "The UAE search must return a link for Dubai");
+  const dubaiForm = (await (await call(`/flights/${dubaiId}?${countryFilter}`, {auth:false})).text()).replaceAll("<!-- -->", "");
+  assert(dubaiForm.includes("<h1>Минск → Дубай</h1>"));
+  const dubai = await create("/api/requests", {...application,...countrySearch,service:"flight",offer:dubaiId,contact:"+375 29 000 00 00"});
+  await contains(dubai.statusPath, "Минск → Дубай", false);
+  const egypt = (await (await call(`/flights?${new URLSearchParams({...search,to:"Египет"})}`, {auth:false})).text()).replaceAll("<!-- -->", "");
+  assert(egypt.includes("Минск → Хургада") && egypt.includes("Минск → Шарм-Эль-Шейх"), "Country search must include destinations in merged table rows");
+  console.log("OK: Intercity source, city and country search, request details and wrong direction rejected");
 }
 
 const excursion = { ...booking, kind:"excursion",offer:"castles-guide",date:"2027-06-14" };
