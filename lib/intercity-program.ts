@@ -7,7 +7,7 @@ import { isDate } from "./tours";
 
 export const intercityProgramUrl = "https://intercity.by/avia/flight_program/";
 export const programOfferPrefix = "intercity-";
-const cacheKey = "intercity:flight-program:v2";
+const cacheKey = "intercity:flight-program:v3";
 const hour = 60 * 60 * 1000;
 
 type Program = { id: string; from: string; to: string; carrier: string; period: string; starts?: string; ends?: string };
@@ -71,7 +71,10 @@ export async function intercityFlightProgram(): Promise<ProgramSnapshot | null> 
   const db = getDb();
   const now = new Date();
   const recentAttempt = new Date(now.getTime() - hour / 2).toISOString();
-  const row = await db.query.settings.findFirst({ where: eq(settings.key, cacheKey) });
+  // The result page and its linked form can be served by different edge instances.
+  const reader = db.$client.withSession("first-primary");
+  const row = await reader.prepare("SELECT value, updated_at AS updatedAt FROM stage_settings WHERE key = ?")
+    .bind(cacheKey).first<{ value: string; updatedAt: string }>();
   const stored = row?.value ? JSON.parse(row.value) as ProgramSnapshot : null;
   const age = stored ? now.getTime() - Date.parse(stored.fetchedAt) : Infinity;
   if (stored && age < 12 * hour) return stored;

@@ -23,7 +23,7 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
   const program = isProgram ? matchingFlightPrograms(await intercityFlightProgram(), search).find((item) => item.id === slug) : undefined;
   const quote = slug === "request" || isProgram ? undefined : flightQuotes(search, await flightMarkup(scope)).find((item) => item.id === slug);
   const back = `/flights?${flightSearchQuery(search, agency?.id ?? "")}`;
-  if (slug !== "request" && !quote && !program) redirect(back);
+  if (slug !== "request" && !quote && !isProgram) redirect(back);
 
   return <div className="container inner-page"><a className="back-link" href={back}>К результатам поиска</a><div className="offer-layout">
     <article className="offer-content"><div className="offer-photo"><img src="/images/flight.webp" alt="Крыло самолёта над облаками" width={730} height={410} /></div>
@@ -31,6 +31,7 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
       <section className="panel included"><h2>Параметры заявки</h2><p>{flightRequestDetails(search, quote)}</p>
         {program && <p>{program.carrier} · {program.period}. <a className="text-link" href={intercityProgramUrl}>Полётная программа ИНТЕРСИТИ</a></p>}
         {program && <p><strong>Цена по запросу</strong></p>}
+        {isProgram && !program && <p>Эта запись полётной программы сейчас недоступна. Можно оставить заявку на указанный маршрут.</p>}
         {quote && <p className="price-line"><span>Предварительно за всех, с сервисным сбором</span><strong>{money(quote.total)}</strong></p>}
         <p>Менеджер проверит рейс и наличие мест, затем согласует итоговую стоимость по телефону.</p>
       </section>
