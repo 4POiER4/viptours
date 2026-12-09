@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
-import { agencies, agencyMembers, auditEvents, settings } from "@/db/schema";
+import { agencies, agencyMembers, auditEvents, settings, tourRequests } from "@/db/schema";
 import { activeCouponList, baseCatalog, type CatalogSettings } from "./stage-data";
 
 export class StageError extends Error {
@@ -79,6 +79,24 @@ function flightManagerEmails() {
 
 export function isFlightManager(email: string) {
   return flightManagerEmails().includes(email.trim().toLowerCase());
+}
+
+function siteManagerEmails() {
+  return (env.SITE_MANAGER_EMAILS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
+}
+
+export function isSiteManager(email: string) {
+  return siteManagerEmails().includes(email.trim().toLowerCase());
+}
+
+export function siteManagersConfigured() {
+  return siteManagerEmails().length > 0;
+}
+
+export function visibleRequests(scope: string, email: string) {
+  if (isSiteManager(email)) return undefined;
+  const own = eq(tourRequests.scope, scope);
+  return isFlightManager(email) ? or(own, eq(tourRequests.service, "flight")) : own;
 }
 
 export async function flightMarkup(scope: string, previewMarkup?: 10 | 15) {

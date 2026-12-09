@@ -8,7 +8,7 @@ import { busTours } from "@/lib/stage-data";
 import { countries, defaultCriteria, findTours, money, queryString, shortDate, totalPrice, type Criteria } from "@/lib/tours";
 
 const services = [
-  ["Туры", "tour"], ["Автобусные туры", "bus"], ["Авиабилеты", "/flights"], ["Экскурсии", "/excursions"],
+  ["Туры", "tour"], ["Автобусные туры", "bus"], ["Авиабилеты", "/flights"], ["Отели", "/hotels"], ["Экскурсии", "/excursions"],
   ["Визы", "/visas"], ["Переводы", "/translations"], ["Индивидуальный тур", "/custom-travel"],
 ];
 

@@ -1,11 +1,13 @@
 import { env } from "cloudflare:workers";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
 import { agencies, agencyMembers, selections } from "@/db/schema";
 import { getTour } from "./tours";
-import { audit, idToken, requestedAgency, requireScope, StageError, validContact } from "./stage-store";
+import { audit, idToken, isSiteManager, requestedAgency, requireScope, siteManagersConfigured, StageError, validContact } from "./stage-store";
 import { busTours, excursions, flights } from "./stage-data";
+import { hotels } from "./hotels";
 
 const registeredAgency = z.object({
   name: z.string().trim().min(2).max(85), unp: z.string().regex(/^\d{9}$/),
@@ -59,15 +61,21 @@ export async function demoAgency() {
 }
 
 export async function reviewAgency(id: string, status: "approved" | "declined") {
-  const scope = await requireScope();
-  const changed = await getDb().update(agencies).set({ status }).where(and(eq(agencies.id, id), eq(agencies.owner, scope), eq(agencies.status, "pending"))).returning({ id: agencies.id });
+  const user = await getChatGPTUser();
+  if (!user) throw new StageError("Войдите в закрытый стенд.", 401);
+  const manager = isSiteManager(user.email);
+  if (siteManagersConfigured() && !manager) throw new StageError("Проверка доступна сотрудникам VIP TOURS.", 403);
+  const changed = await getDb().update(agencies).set({ status }).where(and(eq(agencies.id, id),
+    manager ? undefined : eq(agencies.owner, user.userId), eq(agencies.status, "pending"))).returning({ id: agencies.id });
   if (!changed.length) throw new StageError("Заявка уже проверена или недоступна.", 409);
-  await audit(scope, id, status === "approved" ? "Агентство подтверждено" : "Заявка агентства отклонена");
+  await audit(user.userId, id, status === "approved" ? "Агентство подтверждено" : "Заявка агентства отклонена");
 }
 
 export async function agencyDocument(id: string) {
-  const scope = await requireScope();
-  const agency = await getDb().query.agencies.findFirst({ where: and(eq(agencies.id, id), eq(agencies.owner, scope)) });
+  const user = await getChatGPTUser();
+  if (!user) throw new StageError("Войдите в закрытый стенд.", 401);
+  const agency = await getDb().query.agencies.findFirst({ where: and(eq(agencies.id, id),
+    isSiteManager(user.email) ? undefined : eq(agencies.owner, user.userId)) });
   if (!agency?.document || !env.BUCKET) throw new StageError("Документ не найден.", 404);
   const file = await env.BUCKET.get(agency.document);
   if (!file) throw new StageError("Документ не найден.", 404);
@@ -94,6 +102,10 @@ export function selectionLink(id: string) {
   if (kind === "flight") {
     const flight = flights.find((item) => item.slug === slug);
     return flight ? { name: flight.route, path: `/flights/${slug}` } : undefined;
+  }
+  if (kind === "hotel") {
+    const hotel = hotels.find((item) => item.slug === slug);
+    return hotel ? { name: hotel.name, path: `/hotels/${slug}` } : undefined;
   }
 }
 

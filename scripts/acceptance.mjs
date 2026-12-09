@@ -18,7 +18,7 @@ const create = async (path, data, auth = false) => (await call(path, { data:{ ..
 const change = (path, action, auth = false, status = 200) => call(path.replace("/orders/", "/api/bookings/"), { data:{ action },auth,status });
 const contains = async (path, text, auth = true) => assert((await (await call(path, {auth})).text()).includes(text), `${path}: missing ${text}`);
 
-for (const path of ["/", "/tours", "/bus-tours", "/excursions", "/flights", "/visas", "/translations", "/custom-travel", "/agents", "/reviews", "/promotions", "/privacy", "/contacts/feedback"]) await call(path, {auth:false});
+for (const path of ["/", "/tours", "/bus-tours", "/excursions", "/flights", "/hotels", "/visas", "/translations", "/custom-travel", "/agents", "/reviews", "/promotions", "/privacy", "/contacts/feedback"]) await call(path, {auth:false});
 const moved = await call("/contactsru", {status:308,auth:false});
 assert(moved.headers.get("location")?.endsWith("/contacts"));
 await contains(`/bus-tours?place=${encodeURIComponent("Гродно")}`,"Выходные в Гродно",false);
@@ -34,6 +34,25 @@ await contains(translated.statusPath,"Паспорт × 2",false);
 const custom = await create("/api/requests", { ...application,service:"custom",journey:"tour",place:"Грузия",from:"2027-06-14",to:"2027-06-20",adults:2,children:1,budget:4500,notes:"Тестовая поездка" });
 await contains(custom.statusPath,"Тестовая поездка",false);
 console.log("OK: sections, legacy redirect, bus tour, visa, translation, custom request");
+
+const lodging = { place:"Минск", checkIn:"2027-06-14", checkOut:"2027-06-18", adults:3, children:1, stars:3, meal:"breakfast" };
+const lodgingQuery = new URLSearchParams(lodging);
+const hotelOrder = {...lodging, service:"hotel", offer:"minsk-city", expectedTotal:1440};
+const listedHotels = (await (await call(`/hotels?${lodgingQuery}`, {auth:false})).text()).replaceAll("<!-- -->", "");
+assert(listedHotels.includes("Минск Сити") && !listedHotels.includes("Минск Парк"), "The breakfast filter must narrow the hotel results");
+await contains(`/hotels/minsk-city?${lodgingQuery}`, "Номеров", false);
+const hotelQuote = await (await call("/api/requests/quote", {data:hotelOrder,auth:false})).json();
+assert.equal(hotelQuote.total, 1440);
+await call("/api/requests/quote", {data:{...hotelOrder,expectedTotal:1},auth:false,status:409});
+await call("/api/requests/quote", {data:{...hotelOrder,checkOut:lodging.checkIn},auth:false,status:400});
+const hotelLead = await create("/api/requests", {...application,...hotelOrder});
+await contains(hotelLead.statusPath,"Минск Сити",false);
+await contains(hotelLead.statusPath,"18 июня",false);
+const alternate = {...lodging,place:"Осло"};
+await contains(`/hotels?${new URLSearchParams(alternate)}`,"Оставить заявку на подбор отеля",false);
+const manualHotel = await create("/api/requests", {...application,...alternate,service:"hotel",offer:"request",expectedTotal:0});
+await contains(manualHotel.statusPath,"Осло",false);
+console.log("OK: hotels search, stay total, database request, stale quote, unavailable destination");
 
 const flightLead = { ...application, contact:"+375 29 000 00 00", service:"flight", from:"Москва", to:"Минск", date:"2027-06-14", returnDate:"", passengers:1, cabin:"economy", time:"morning", offer:"demo-mow-msq-1", expectedTotal:330 };
 const flightFilter = new URLSearchParams({from:flightLead.from,to:flightLead.to,date:flightLead.date,time:"morning",cabin:"economy"});
@@ -78,6 +97,8 @@ const priceSamples = [
   {from:"IST", to:"AUH", date:"2027-02-16", total:847.80},
   {from:"Дубай", to:"Минск", date:"2027-02-16", total:851},
   {from:"Минск", to:"Дубай", date:"2028-02-16", total:851},
+  {from:"Москва", to:"Санья", date:"2027-01-02", total:2529.43},
+  {from:"Москва", to:"Санья", date:"2027-01-03", total:1460.50},
 ];
 const today = new Date().toISOString().slice(0, 10);
 for (const {total, ...params} of priceSamples.filter(({date}) => date >= today)) {
@@ -151,6 +172,24 @@ const signed = await fetch(new URL("/signin-with-chatgpt?return_to=/agents",orig
 cookie = signed.headers.getSetCookie().map((entry) => entry.split(";")[0]).join("; ");
 assert(cookie, "Local Sites sign-in did not issue a test session");
 await call("/admin");
+const processHotel = { reference:hotelLead.reference, previous:"received", status:"in_progress" };
+await call("/api/admin/requests",{data:processHotel,auth:false,status:401});
+if (process.env.VIPTOURS_TEST_SITE_MANAGER === "1") {
+  await contains("/admin",hotelLead.reference);
+  await call("/api/admin/requests",{data:processHotel});
+  await contains(hotelLead.statusPath,"В работе",false);
+} else {
+  await call("/api/admin/requests",{data:processHotel,status:409});
+}
+const ownHotel = await create("/api/requests", {...application,...hotelOrder}, true);
+await contains("/admin",ownHotel.reference);
+const ownChange = {...processHotel,reference:ownHotel.reference};
+await call("/api/admin/requests",{data:ownChange});
+await call("/api/admin/requests",{data:ownChange,status:409});
+await contains(ownHotel.statusPath,"В работе",false);
+await call("/api/admin/requests",{data:{...ownChange,previous:"in_progress",status:"closed"}});
+await contains(ownHotel.statusPath,"Закрыта",false);
+console.log("OK: request inbox, status changes, stale and unauthorized updates");
 await call("/api/agency",{ data:{ action:"demo" },auth:false,status:401 });
 const {id} = await (await call("/api/agency",{data:{action:"demo"}})).json();
 await contains("/agents","Демо-агентство");
@@ -185,8 +224,12 @@ await change(agentAir.statusPath,"pay",true);
 await contains(`${agentAir.statusPath}/document`,"Маршрут-квитанция");
 await change(agentAir.statusPath,"refund",true);
 await change(agentAir.statusPath,"refund_confirm",true);
-const selection = await (await call("/api/agency",{data:{action:"selection",id,title:"Тестовая подборка",offers:["tour:antalya-sea","bus:grodno"]},status:201})).json();
+const selection = await (await call("/api/agency",{data:{action:"selection",id,title:"Тестовая подборка",offers:["tour:antalya-sea","bus:grodno","hotel:minsk-city"]},status:201})).json();
 await contains(selection.path,"Неделя в Анталье",false);
+await contains(selection.path,"/hotels/minsk-city",false);
+const agentHotel = await create("/api/requests",{...application,...hotelOrder,agencyId:id},true);
+await call(agentHotel.statusPath,{status:404,auth:false});
+await contains(`/agents/orders?agency=${id}`,"Минск Сити");
 const agencyVisa = await create("/api/requests",{...application,service:"visa",offer:"italy-tourist",contact:"+375 29 000 00 00",agencyId:id},true);
 await call(agencyVisa.statusPath,{status:404,auth:false});
 console.log("OK: agent sign-in, document upload, approval, role isolation, price changes, agent ticket, share link");
@@ -194,7 +237,11 @@ console.log("OK: agent sign-in, document upload, approval, role isolation, price
 const code = `TEST${randomInt(10000,99999)}`;
 const catalog = {banner:"Проверка обновления",about:"VIP TOURS Travel",contacts:"Тестовые контакты",visaPrices:{"italy-tourist":230},translationPrices:{},excursionPrices:{},excursionSeats:{},excursionDates:{},excursionTitles:{},
   promo:{code,active:true,audience:"agent",agencyId:id,mode:"fixed",value:25,minimum:100,starts:"2000-01-01",ends:"2099-12-31",limit:1,services:["tour"]}};
-await call("/api/admin/catalog",{data:{...catalog,flightMarkup:15}});
+await call("/api/admin/catalog",{data:{...catalog,hotelPrices:{"minsk-city":190},flightMarkup:15}});
+await call("/api/requests/quote",{data:hotelOrder,status:409});
+const updatedHotel = await (await call("/api/requests/quote",{data:{...hotelOrder,expectedTotal:1520}})).json();
+assert.equal(updatedHotel.price,1520);
+await call("/api/admin/catalog",{data:{...catalog,hotelPrices:{},flightMarkup:15}});
 const agentFlightLead = await create("/api/requests",{...flightLead,expectedTotal:345,agencyId:id},true);
 await contains("/admin",agentFlightLead.reference);
 await contains(`/agents/orders?agency=${id}`,"Подбор авиабилетов");

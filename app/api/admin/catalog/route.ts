@@ -11,6 +11,7 @@ const date = z.string().refine(isDate);
 const body = z.object({
   banner: z.string().trim().max(180), about: z.string().trim().min(3).max(1500), contacts: z.string().trim().min(3).max(1000),
   visaPrices: z.record(price), translationPrices: z.record(price), excursionPrices: z.record(price),
+  hotelPrices: z.record(price).optional(),
   excursionSeats: z.record(z.number().int().min(1).max(300)), excursionDates: z.record(z.array(date).min(1).max(12)),
   excursionTitles: z.record(z.string().trim().min(3).max(90)),
   flightMarkup: z.union([z.literal(10), z.literal(15)]).optional(),
@@ -30,7 +31,7 @@ export function POST(request: Request) {
     if (promo.ends < promo.starts || (promo.mode === "percent" && promo.value > 100)) throw new StageError("Проверьте срок действия и размер скидки.");
     const previous = await readCatalog(scope);
     const key = `catalog:${scope}`;
-    const value = JSON.stringify({ ...catalog, flightMarkup: catalog.flightMarkup ?? previous.flightMarkup, coupons: { ...previous.coupons, [promo.code]: promo } });
+    const value = JSON.stringify({ ...catalog, hotelPrices: catalog.hotelPrices ?? previous.hotelPrices, flightMarkup: catalog.flightMarkup ?? previous.flightMarkup, coupons: { ...previous.coupons, [promo.code]: promo } });
     const updatedAt = new Date().toISOString();
     await getDb().insert(settings).values({ key, scope, value, updatedAt }).onConflictDoUpdate({ target: settings.key, set: { value, updatedAt } });
     const user = await getChatGPTUser();

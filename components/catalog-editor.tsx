@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { activeCouponList, documents, excursions, serviceLabels, testCoupon, visaOptions, type CatalogSettings } from "@/lib/stage-data";
+import { hotels } from "@/lib/hotels";
 import { postStage } from "./checkout-tools";
 
 const priceField = (form: FormData, key: string) => Number(form.get(key));
@@ -26,6 +27,7 @@ export function CatalogEditor({ catalog, agencyChoices }: { catalog: CatalogSett
         banner: textField(form, "banner"), about: textField(form, "about"), contacts: textField(form, "contacts"),
         flightMarkup: priceField(form, "flightMarkup"),
         visaPrices: Object.fromEntries(visaOptions.map(({ id }) => [id, priceField(form, id)])),
+        hotelPrices: Object.fromEntries(hotels.map(({ slug }) => [slug, priceField(form, `hotel-${slug}`)])),
         translationPrices: Object.fromEntries(documents.map(({ id }) => [id, priceField(form, id)])),
         excursionPrices: Object.fromEntries(excursions.map(({ slug }) => [slug, priceField(form, `${slug}-price`)])),
         excursionSeats: Object.fromEntries(excursions.map(({ slug }) => [slug, priceField(form, `${slug}-seats`)])),
@@ -47,6 +49,7 @@ export function CatalogEditor({ catalog, agencyChoices }: { catalog: CatalogSett
       <label>О компании<textarea name="about" defaultValue={catalog.about} maxLength={1500} rows={3} required /></label>
       <label>Контакты<textarea name="contacts" defaultValue={catalog.contacts} maxLength={1000} rows={3} required /></label>
     </div></details>
+    <details><summary>Отели и цены</summary><div className="two-fields">{hotels.map((hotel) => <label key={hotel.slug}>{hotel.name} · BYN за ночь<input type="number" name={`hotel-${hotel.slug}`} min={1} max={100000} defaultValue={catalog.hotelPrices?.[hotel.slug] ?? hotel.price} required /></label>)}</div></details>
     <details><summary>Авиабилеты</summary><label>Сервисный сбор для тестовых рейсов<select name="flightMarkup" defaultValue={catalog.flightMarkup ?? 10}><option value="10">10%</option><option value="15">15%</option></select></label></details>
     <details><summary>Тарифы виз и переводов</summary><div className="stage-fields">
       <div className="two-fields">{visaOptions.map((option) => <label key={option.id}>{option.country} · {option.type}<input type="number" name={option.id} min={1} max={100000} defaultValue={catalog.visaPrices[option.id] ?? option.price} required /></label>)}</div>

@@ -65,6 +65,7 @@ const monthlyFareSamples = [
   { from: "IST", to: "AUH", date: "2026-12-15", usd: 267 },
   { from: "IST", to: "AUH", date: "2027-02-16", usd: 243 },
 ];
+const datedFareSamples = [{ from: "SVO", to: "SYX", date: "2027-01-02", usd: 725 }];
 
 function airportCodeFor(value: string) {
   const airport = value.match(/\(([a-z]{3})\)\s*$/i)?.[1]?.toUpperCase();
@@ -85,6 +86,13 @@ function monthlyEconomyFare(origin: string, from: string | undefined, to: string
   return Math.min(...matches.map((sample) => sample.usd)) * exchangeRate;
 }
 
+function economyFare(origin: string, from: string | undefined, to: string | undefined, date: string) {
+  const sample = datedFareSamples.find((entry) => entry.from === from && entry.to === to && entry.date === date);
+  return sample ? { price: sample.usd * exchangeRate, exactDate: true } : {
+    price: monthlyEconomyFare(origin, from, to, date), exactDate: false,
+  };
+}
+
 function directDistance(from: Coordinates, to: Coordinates) {
   const radians = (degrees: number) => degrees * Math.PI / 180;
   const latitude = radians(to[0] - from[0]);
@@ -102,9 +110,10 @@ export function flightEstimate(search: FlightSearch) {
   // Budget estimates in BYN. The airport directory contributes coordinates only.
   const distance = from && to ? directDistance(from, to) : undefined;
   const economyPerLeg = distance === undefined ? 450 : Math.round((120 + distance * 0.16) / 10) * 10;
-  const outbound = monthlyEconomyFare(search.from, originCode, destinationCode, search.date);
+  const outwardFare = economyFare(search.from, originCode, destinationCode, search.date);
+  const outbound = outwardFare.price;
   const inbound = search.returnDate
-    ? monthlyEconomyFare(search.to, destinationCode, originCode, search.returnDate)
+    ? economyFare(search.to, destinationCode, originCode, search.returnDate).price
     : undefined;
   const outboundBase = outbound ?? economyPerLeg;
   const inboundBase = search.returnDate ? inbound ?? economyPerLeg : 0;
@@ -116,7 +125,7 @@ export function flightEstimate(search: FlightSearch) {
   if (hasSavedPrice) {
     basis = search.returnDate && (outbound === undefined || inbound === undefined)
       ? "Одна сторона оценена по сохранённой цене, другая по расстоянию."
-      : "Ориентир по сохранённым ценам на выбранный месяц.";
+      : outwardFare.exactDate ? "Ориентир по сохранённой цене на выбранную дату." : "Ориентир по сохранённым ценам на выбранный месяц.";
     if (search.cabin === "business") basis += " Бизнес-класс рассчитан от цены эконома.";
   }
 

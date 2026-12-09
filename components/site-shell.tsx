@@ -1,5 +1,5 @@
 const menuLinks = [
-  ["Туры", "/tours"], ["Автобусные туры", "/bus-tours"], ["Авиабилеты", "/flights"],
+  ["Туры", "/tours"], ["Автобусные туры", "/bus-tours"], ["Авиабилеты", "/flights"], ["Отели", "/hotels"],
   ["Экскурсии", "/excursions"], ["Визы", "/visas"], ["Переводы", "/translations"],
 ];
 

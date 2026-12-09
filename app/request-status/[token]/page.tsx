@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
 import { duration, groupSize, money, shortDate } from "@/lib/tours";
 import { activeAgency, visitScope } from "@/lib/stage-store";
+import { requestStatusLabels } from "@/lib/stage-data";
 
 export const metadata: Metadata = { title: "Статус заявки" };
 export const dynamic = "force-dynamic";
@@ -16,13 +17,14 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
 
   const request = await getDb().query.tourRequests.findFirst({
     where: eq(tourRequests.statusToken, token),
-    columns: { reference: true, tourName: true, destination: true, departure: true, nights: true, adults: true, children: true, totalByn: true, service: true, details: true, discount: true, agencyId: true },
+    columns: { reference: true, tourName: true, destination: true, departure: true, nights: true, adults: true, children: true, totalByn: true, service: true, details: true, discount: true, agencyId: true, status: true },
   });
   if (!request) notFound();
   if (request.agencyId && !await activeAgency(await visitScope(), request.agencyId)) notFound();
   const consultation = request.service === "visa" || request.service === "translation";
-  const trip = ["tour", "bus", "custom"].includes(request.service);
+  const trip = ["tour", "bus", "custom", "hotel"].includes(request.service);
   const flight = request.service === "flight";
+  const hotel = request.service === "hotel";
 
   return (
     <div className="container inner-page status-page">
@@ -32,10 +34,12 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
         <h1>{consultation ? "Спасибо за заявку!" : "Тестовая заявка принята"}</h1>
         {consultation && <p>Наш менеджер свяжется с вами в ближайшее время.</p>}
         {flight && <p>Менеджер проверяет наличие мест и согласовывает итоговую цену по телефону. В тестовом режиме заявка сохраняется на стенде.</p>}
+        {hotel && <p>Менеджер проверит наличие номеров и согласует итоговую стоимость.</p>}
         <p>Тестовая заявка сохранена. Сохраните ссылку, чтобы снова открыть её статус.</p>
         <dl>
+          <div><dt>Статус</dt><dd>{requestStatusLabels[request.status]}</dd></div>
           <div><dt>{trip ? "Поездка" : "Услуга"}</dt><dd>{request.tourName}{request.destination ? ` · ${request.destination}` : ""}</dd></div>
-          {request.departure && <div><dt>{flight ? "Желаемая дата вылета" : request.service === "custom" ? "Начало поездки" : "Дата выезда"}</dt><dd>{shortDate(request.departure)}{(request.service === "tour" || request.service === "bus") && ` · ${duration(request.nights)}`}</dd></div>}
+          {request.departure && <div><dt>{flight ? "Желаемая дата вылета" : hotel ? "Заезд" : request.service === "custom" ? "Начало поездки" : "Дата выезда"}</dt><dd>{shortDate(request.departure)}{["tour", "bus", "hotel"].includes(request.service) && ` · ${duration(request.nights)}`}</dd></div>}
           {trip && <div><dt>Туристы</dt><dd>{groupSize(request.adults, request.children)}</dd></div>}
           {request.discount > 0 && <div><dt>Скидка по промокоду</dt><dd>{money(request.discount)}</dd></div>}
           {request.totalByn > 0 && <div><dt>Предварительная стоимость</dt><dd>{money(request.totalByn)}</dd></div>}

@@ -19,6 +19,7 @@ export default async function Agents({ searchParams }: { searchParams: Promise<{
         <h2>{active?.name ?? "Подключение агентства"}</h2>
         {active ? <div className="portal-links">
           <a href={`/tours?agency=${active.id}`}>Пакетные туры</a><a href={`/bus-tours?agency=${active.id}`}>Автобусные туры</a><a href={`/flights?agency=${active.id}`}>Авиабилеты</a><a href={`/excursions?agency=${active.id}`}>Экскурсии</a>
+          <a href={`/hotels?agency=${active.id}`}>Отели для клиента</a>
           <a href={`/visas?agency=${active.id}`}>Визы для клиента</a><a href={`/translations?agency=${active.id}`}>Переводы для клиента</a><a href={`/custom-travel?agency=${active.id}`}>Индивидуальный маршрут</a><a href="/promotions">Акции и промокоды</a>
         </div> : <p>Для самостоятельной проверки откройте демо-агентство или пройдите полный путь регистрации с тестовым договором.</p>}
         <div className="order-actions">

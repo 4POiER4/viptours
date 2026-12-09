@@ -6,7 +6,8 @@ import { getDb } from "@/db";
 import { agencyMembers, reservations, selections, tourRequests } from "@/db/schema";
 import { bookingLabels, paymentLabels } from "@/lib/reservations";
 import { activeAgency } from "@/lib/stage-store";
-import { busTours, excursions, flights, serviceLabels } from "@/lib/stage-data";
+import { busTours, excursions, flights, requestStatusLabels, serviceLabels } from "@/lib/stage-data";
+import { hotels } from "@/lib/hotels";
 import { money, tours } from "@/lib/tours";
 
 const areas = { orders: "Мои заказы", selections: "Подборки", finance: "Документы и финансы", team: "Сотрудники" } as const;
@@ -28,6 +29,7 @@ export default async function AgencyArea({params,searchParams}: {params:Promise<
     const offers = [
       ...tours.map((tour) => ({ id: `tour:${tour.slug}`, name: tour.name })), ...busTours.map((tour) => ({ id: `bus:${tour.slug}`, name: tour.name })),
       ...excursions.map((item) => ({ id: `excursion:${item.slug}`, name: item.name })), ...flights.map((item) => ({ id: `flight:${item.slug}`, name: `${item.route} · ${item.number}` })),
+      ...hotels.map((hotel) => ({ id: `hotel:${hotel.slug}`, name: hotel.name })),
     ];
     content = <div className="service-layout"><section className="panel service-copy"><h2>Сохранённые подборки</h2>
       {records.length ? <ul className="quote-lines">{records.map((item) => <li key={item.id}><a className="text-link" href={`/selections/${item.id}`}>{item.title}</a></li>)}</ul> : <p>Здесь появятся созданные подборки.</p>}
@@ -50,7 +52,7 @@ export default async function AgencyArea({params,searchParams}: {params:Promise<
         : <div className="status-grid"><div><small>К оплате</small><strong>{money(payable.reduce((total, item) => total + item.price, 0))}</strong></div><div><small>Оплачено</small><strong>{money(paid.reduce((total, item) => total + item.price, 0))}</strong></div><div><small>Тестовая комиссия 5%</small><strong>{money(paid.reduce((total, item) => total + Math.floor(item.price / 20), 0))}</strong></div></div>}
       <h2>Бронирования</h2>
       {orders.length ? <ul className="record-list">{orders.map((order) => <li key={order.reference}><div><a className="text-link" href={`/orders/${order.token}`}>{order.name}</a><p>{order.reference} · {serviceLabels[order.kind]}</p></div><div><strong>{bookingLabels[order.status]}</strong><p>{paymentLabels[order.payment]}</p></div><strong>{money(order.price)}</strong></li>)}</ul> : <p>Подходящих бронирований пока нет.</p>}
-      {area === "orders" && <><h2>Заявки для клиентов</h2>{requests.length ? <ul className="record-list">{requests.map((request) => <li key={request.reference}><div><a className="text-link" href={`/request-status/${request.statusToken}`}>{request.tourName}</a><p>{request.reference} · {serviceLabels[request.service]}</p></div><strong>Заявка принята</strong><strong>{request.totalByn ? money(request.totalByn) : "По запросу"}</strong></li>)}</ul> : <p>Заявок пока нет.</p>}</>}
+      {area === "orders" && <><h2>Заявки для клиентов</h2>{requests.length ? <ul className="record-list">{requests.map((request) => <li key={request.reference}><div><a className="text-link" href={`/request-status/${request.statusToken}`}>{request.tourName}</a><p>{request.reference} · {serviceLabels[request.service]}</p></div><strong>{requestStatusLabels[request.status]}</strong><strong>{request.totalByn ? money(request.totalByn) : "По запросу"}</strong></li>)}</ul> : <p>Заявок пока нет.</p>}</>}
     </section>;
   }
   return <div className="container inner-page"><a className="back-link" href={`/agents?agency=${agency.id}`}>Кабинет агентства</a><h1>{title}</h1><p className="page-intro">{agency.name}</p>{content}</div>;

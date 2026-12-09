@@ -38,6 +38,7 @@ export type CatalogSettings = {
   contacts: string;
   visaPrices: Record<string, number>;
   translationPrices: Record<string, number>;
+  hotelPrices?: Record<string, number>;
   excursionPrices: Record<string, number>;
   excursionSeats: Record<string, number>;
   excursionDates: Record<string, string[]>;
@@ -77,8 +78,14 @@ export function activeCouponList(catalog: CatalogSettings) {
 }
 
 export const serviceLabels: Record<string, string> = {
-  tour: "Пакетный тур", bus: "Автобусный тур", excursion: "Экскурсия", flight: "Авиабилет",
+  tour: "Пакетный тур", bus: "Автобусный тур", excursion: "Экскурсия", flight: "Авиабилет", hotel: "Отель",
   visa: "Визовая консультация", translation: "Перевод документов", custom: "Индивидуальный маршрут", feedback: "Обращение",
+};
+
+export const requestStatusLabels = {
+  received: "Заявка принята",
+  in_progress: "В работе",
+  closed: "Закрыта",
 };
 
 export function translationQuote(items: Record<string, number>, rush: boolean, certified: boolean, catalog: CatalogSettings) {

@@ -1,4 +1,4 @@
-import { BusFront, Camera, MapPinned, Plane, Sparkles } from "lucide-react";
+import { BedDouble, BusFront, Camera, MapPinned, Plane, Sparkles } from "lucide-react";
 import { TripWizard } from "@/components/trip-wizard";
 import { TourCard } from "@/components/tour-card";
 import { tours } from "@/lib/tours";
@@ -7,6 +7,7 @@ import { readCatalog, visitScope } from "@/lib/stage-store";
 const quickLinks = [
   { label: "Автобусные туры", href: "/bus-tours", Icon: BusFront },
   { label: "Авиабилеты", href: "/flights", Icon: Plane },
+  { label: "Отели", href: "/hotels", Icon: BedDouble },
   { label: "Экскурсии", href: "/excursions", Icon: Camera },
   { label: "Индивидуальный тур", href: "/custom-travel", Icon: MapPinned },
 ];

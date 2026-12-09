@@ -116,7 +116,7 @@ label > input:not([type="checkbox"]):not([type="radio"]), label > select {
 .calendar-grid .calendar-edge, .calendar-grid .calendar-edge:hover { background: var(--accent); color: white; }
 .form-error { background: #fff5f5; color: #92254b; padding: .75rem .84rem; border-radius: 10px; border: 1px solid #edbbcf; margin-top: .7rem; font-size: .94rem; }
 
-.quick-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; margin-top: 1.07rem; }
+.quick-links { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .9rem; margin-top: 1.07rem; }
 .quick-links a { min-height: 54px; display: flex; gap: .65rem; align-items: center; justify-content: center; padding: .6rem; color: var(--accent-dark); font-size: .93rem; font-weight: 700; background: #fae7f0; border-radius: 999px; }
 .quick-links a:hover { background: var(--rose); }
 .destination-section, .result-section { margin-top: 3.1rem; }
@@ -309,8 +309,7 @@ label > input[type=file] { padding-block: .42rem; }
   .date-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (max-width: 790px) {
-  .container { width: calc(100% - 2rem); }
+@media (max-width: 900px) {
   .header-inner { min-height: 65px; justify-content: space-between; }
   .brand img { width: 41px; height: 41px; }
   .desktop-nav, .agency-link { display: none; }
@@ -319,12 +318,17 @@ label > input[type=file] { padding-block: .42rem; }
   .mobile-menu nav { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 5; width: 215px; background: white; border: 1px solid var(--line); border-radius: 12px; padding: .45rem; }
   .mobile-menu nav a { display: block; padding: .44rem .6rem; border-radius: 7px; }
   .mobile-menu nav a:hover { background: var(--light-rose); }
+}
+
+@media (max-width: 790px) {
+  .container { width: calc(100% - 2rem); }
   .home { padding-block: 1.18rem 2.75rem; }
   .hero-layout { grid-template-columns: 1fr; gap: .86rem; }
   .hero-visual { min-height: 300px; border-radius: 19px; }
   .hero-copy { padding: 1.3rem; }
   .wizard { border-radius: 19px; }
   .quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .53rem; }
+  .quick-links a:last-child { grid-column: 1 / -1; }
   .footer-inner { align-items: start; flex-wrap: wrap; }
   .search-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .offer-layout { grid-template-columns: 1fr; }

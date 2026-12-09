@@ -22,7 +22,8 @@ export const tourRequests = sqliteTable("tour_requests", {
   agencyId: text("agency_id"),
   promo: text("promo"),
   discount: integer("discount").notNull().default(0),
-});
+  status: text("status", { enum: ["received", "in_progress", "closed"] }).notNull().default("received"),
+}, (table) => [index("tour_requests_scope_created").on(table.scope, table.createdAt)]);
 
 export const agencies = sqliteTable("stage_agencies", {
   id: text("id").primaryKey(),

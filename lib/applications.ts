@@ -4,7 +4,8 @@ import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
 import { busTours, languages, translationQuote, visaOptions, type CatalogSettings } from "./stage-data";
 import { fingerprint, flightMarkup, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
-import { getTour, isDate, totalPrice } from "./tours";
+import { getTour, isDate, shortDate, totalPrice } from "./tours";
+import { hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchSchema, hotels, matchesHotel, validHotelSearch } from "./hotels";
 import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
 import { flightEstimate, flightEstimateId, flightEstimateMarkup } from "./flight-estimate";
 import { intercityFlightProgram, matchingFlightPrograms, programOfferPrefix } from "./intercity-program";
@@ -22,6 +23,7 @@ const promo = z.string().trim().max(30).default("");
 const applicationOptions = [
   z.object({ service: z.literal("tour"), offer: short, adults, children, promo }),
   z.object({ service: z.literal("bus"), offer: short, adults, children, promo }),
+  hotelSearchSchema.extend({ service: z.literal("hotel"), offer: short, expectedTotal: z.number().int().min(0), promo }),
   z.object({ service: z.literal("visa"), offer: short, promo }),
   z.object({ service: z.literal("translation"), from: z.string(), to: z.string(), items: z.record(z.number().int().min(0).max(20)), rush: z.boolean(), certified: z.boolean(), promo }),
   z.object({ service: z.literal("custom"), journey: z.enum(["tour", "excursion"]), place: short, from: date, to: date, adults, children, budget: z.number().int().min(0).max(100000), notes: z.string().trim().max(500), promo }),
@@ -43,6 +45,19 @@ async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
       const offer = busTours.find((item) => item.slug === data.offer);
       if (!offer) throw new StageError("Маршрут не найден.", 404);
       return { slug: offer.slug, name: offer.name, destination: offer.route, date: offer.date, nights: offer.days - 1, adults: data.adults, children: data.children, price: offer.price * (data.adults + data.children), details: "" };
+    }
+    case "hotel": {
+      if (!validHotelSearch(data)) throw new StageError(hotelSearchError);
+      const hotel = hotels.find((item) => item.slug === data.offer);
+      if (hotel ? !matchesHotel(hotel, data) : data.offer !== hotelRequestSlug || !data.place) {
+        throw new StageError("Уточните направление или выберите отель заново.");
+      }
+      const quote = hotelQuote(data, hotel ? catalog.hotelPrices?.[hotel.slug] ?? hotel.price : 0);
+      if (quote.total !== data.expectedTotal) throw new StageError("Предварительная стоимость изменилась. Откройте расчёт заново.", 409);
+      const meals = hotel ? hotelMeals[hotel.meal] : data.meal === "any" ? "Любое питание" : hotelMeals[data.meal];
+      const details = `Выезд ${shortDate(data.checkOut)}. Номеров ${quote.rooms}. ${meals}.`;
+      return { slug: hotel?.slug ?? "hotel-request", name: hotel?.name ?? "Подбор отеля", destination: hotel ? `${hotel.city}, ${hotel.country}` : data.place,
+        date: data.checkIn, nights: quote.nights, adults: data.adults, children: data.children, price: quote.total, details };
     }
     case "visa": {
       const option = visaOptions.find(({ id }) => id === data.offer);
