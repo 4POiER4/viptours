@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { bookingLabels, paymentLabels, visibleBooking } from "@/lib/reservations";
-import { OrderActions } from "@/components/order-actions";
+import { OrderActions, OrderPaymentDate } from "@/components/order-actions";
+import { getSiteUser } from "@/lib/site-auth";
+import { activeAgency } from "@/lib/stage-store";
 import { money, shortDate } from "@/lib/tours";
 
 export const metadata = { title: "Статус заказа" };
@@ -10,21 +12,25 @@ export default async function OrderStatus({params}: {params:Promise<{token:strin
   const { token } = await params;
   const order = await visibleBooking(token);
   if (!order) notFound();
+  const user = await getSiteUser();
+  const staff = user?.role === "admin";
+  const editable = staff || !order.agencyId || Boolean(user && await activeAgency(user.userId, order.agencyId, true));
   const flight = order.kind === "flight";
   const confirmed = order.status === "confirmed";
   const issued = confirmed && (!flight || ["paid", "refund_requested"].includes(order.payment));
   const canPay = flight && confirmed && ["unpaid", "declined", "processing"].includes(order.payment);
   const actions: { key: string; label: string; primary?: boolean }[] = [];
-  if (order.status === "pending") actions.push({ key: "supplier_confirm", label: "Подтвердить бронь поставщиком", primary: true }, { key: "supplier_price", label: "Смоделировать новую цену" }, { key: "supplier_reject", label: "Смоделировать отказ" });
-  if (order.status === "price_changed") actions.push({ key: "confirm_price", label: "Согласиться с новой ценой", primary: true });
-  if (canPay) {
-    actions.push({ key: "pay", label: order.payment === "processing" ? "Подтвердить тестовый платёж" : "Оплатить тестово", primary: true }, { key: "decline", label: "Смоделировать отказ оплаты" });
+  if (staff && order.status === "pending") actions.push({ key: "supplier_confirm", label: "Подтвердить тестовую бронь", primary: true }, { key: "supplier_price", label: "Смоделировать новую цену" }, { key: "supplier_reject", label: "Смоделировать отказ" });
+  if (!staff && editable && order.status === "price_changed") actions.push({ key: "confirm_price", label: "Согласиться с новой ценой", primary: true });
+  if (staff && canPay) {
+    actions.push({ key: "pay", label: "Отметить тестовую оплату", primary: true }, { key: "decline", label: "Смоделировать отказ оплаты" });
     if (order.payment !== "processing") actions.push({ key: "delay", label: "Смоделировать задержку оплаты" });
   }
-  if (order.payment === "paid") actions.push({ key: "refund", label: "Запросить возврат" });
-  if (order.payment === "refund_requested") actions.push({ key: "refund_confirm", label: "Подтвердить тестовый возврат", primary: true });
-  if (order.agencyId && confirmed && !flight && order.kind !== "excursion") actions.push({ key: "request_change", label: "Запросить изменение" });
-  if (["pending", "confirmed", "price_changed"].includes(order.status) && ["none", "unpaid", "declined"].includes(order.payment)) actions.push({ key: "cancel", label: "Отменить бронь" });
+  if (staff && !flight && order.agencyId && confirmed && order.payment === "none") actions.push({ key: "pay", label: "Отметить тестовую оплату" });
+  if (editable && order.payment === "paid") actions.push({ key: "refund", label: "Запросить возврат" });
+  if (staff && order.payment === "refund_requested") actions.push({ key: "refund_confirm", label: "Подтвердить тестовый возврат", primary: true });
+  if (editable && order.agencyId && confirmed && !flight && order.kind !== "excursion") actions.push({ key: "request_change", label: "Запросить изменение" });
+  if (editable && ["pending", "confirmed", "price_changed"].includes(order.status) && ["none", "unpaid", "declined"].includes(order.payment)) actions.push({ key: "cancel", label: "Отменить бронь" });
   return <div className="container inner-page status-page"><section className="panel status-panel">
     <p className="status-label">Заказ {order.reference} · тестовый</p><h1>{order.name}</h1><p>{order.route}</p>
     <div className="status-grid"><div><small>Бронь</small><strong>{bookingLabels[order.status]}</strong></div><div><small>Оплата</small><strong>{paymentLabels[order.payment]}</strong></div><div><small>Документы</small><strong>{issued ? "Готовы" : "Ожидают выдачи"}</strong></div></div>
@@ -32,10 +38,12 @@ export default async function OrderStatus({params}: {params:Promise<{token:strin
       <div><dt>{flight ? "Тариф" : "Условия"}</dt><dd>{order.fare}</dd></div><div><dt>Участники</dt><dd>{order.participants}</dd></div>
       {order.discount > 0 && <div><dt>Скидка {order.promo}</dt><dd>{money(order.discount)}</dd></div>}
       <div><dt>Итого</dt><dd>{money(order.price)}</dd></div>{order.pendingPrice !== null && <div><dt>Новая цена поставщика</dt><dd>{money(order.pendingPrice)}</dd></div>}
+      {order.dueAt && order.payment !== "paid" && <div><dt>Оплатить до</dt><dd>{shortDate(order.dueAt)}</dd></div>}
     </dl>
-    {issued && <div className="order-actions"><a className="button button-soft" href={`/orders/${token}/document`}>{flight ? "Открыть маршрут-квитанцию" : "Открыть ваучер"}</a>
+    {confirmed && <div className="order-actions">{issued && <a className="button button-soft" href={`/orders/${token}/document`}>{flight ? "Открыть маршрут-квитанцию" : "Открыть ваучер"}</a>}
       {order.agencyId && <a className="button button-soft" href={`/orders/${token}/document?kind=invoice`}>Открыть счёт</a>}</div>}
+    {staff && confirmed && <OrderPaymentDate token={token} dueAt={order.dueAt} />}
     <OrderActions token={token} actions={actions} />
-    <a className="text-link" href={order.agencyId ? `/agents/orders?agency=${order.agencyId}` : "/"}>{order.agencyId ? "К заказам агентства" : "На главную"}</a>
+    <a className="text-link" href={staff ? "/admin" : order.agencyId ? `/agents/orders?agency=${order.agencyId}` : "/"}>{staff ? "К управлению сайтом" : order.agencyId ? "К заказам агентства" : "На главную"}</a>
   </section></div>;
 }

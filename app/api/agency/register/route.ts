@@ -1,14 +1,17 @@
 import { registerAgency } from "@/lib/agency";
-import { assertOrigin, jsonReply } from "@/lib/stage-api";
+import { assertOrigin, jsonReply, readBody } from "@/lib/stage-api";
+import { limitAttempt } from "@/lib/site-auth";
 import { StageError } from "@/lib/stage-store";
 
 export async function POST(request: Request) {
   try {
     assertOrigin(request);
-    if (!request.headers.get("content-type")?.includes("multipart/form-data")) throw new StageError("Отправьте документы через форму регистрации.");
-    if (Number(request.headers.get("content-length")) > 2200000) throw new StageError("Размер договора превышает 2 МБ.", 413);
-    await registerAgency(await request.formData());
-    return jsonReply({ path: "/agents" }, 201);
+    const contentType = request.headers.get("content-type");
+    if (!contentType?.startsWith("multipart/form-data;")) throw new StageError("Отправьте документы через форму регистрации.");
+    await limitAttempt(request, "agency-register");
+    const body = await new Response(await readBody(request, 8200000), { headers: { "Content-Type": contentType } }).formData();
+    await registerAgency(body);
+    return jsonReply({ path: "/agents/login?registered=1" }, 201);
   } catch (error) {
     if (error instanceof StageError) return jsonReply({ error: error.message }, error.status);
     return jsonReply({ error: "Не удалось сохранить регистрационные данные." }, 500);

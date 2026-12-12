@@ -2,7 +2,8 @@
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Building2, ChevronLeft, ChevronRight, Compass, Mountain, Waves } from "lucide-react";
-import { cities, countries, type Criteria, defaultCriteria, formats, isDate, queryString, readCriteria } from "@/lib/tours";
+import { cities, type Criteria, defaultCriteria, formats, isDate, queryString, readCriteria } from "@/lib/tours";
+import { TourDestinationFields } from "./tour-destination-fields";
 
 const steps = ["Отдых", "Маршрут", "Даты", "Туристы"];
 const headings = ["Как хотите отдохнуть?", "Откуда и куда?", "Когда удобно?", "Кто едет?"];
@@ -87,7 +88,7 @@ export function TripWizard() {
 
   function selectFormat(format: (typeof formats)[number]) {
     if (format.value !== criteria.format) {
-      update({ format: format.value, country: format.country, minNights: format.nights[0], maxNights: format.nights[1] });
+      update({ format: format.value, country: format.country, destination: "", minNights: format.nights[0], maxNights: format.nights[1] });
     }
   }
 
@@ -137,9 +138,7 @@ export function TripWizard() {
           <label>Город вылета или выезда<select value={criteria.city} onChange={(e) => update({ city: e.target.value as Criteria["city"] })}>
             {cities.map((city) => <option key={city}>{city}</option>)}
           </select></label>
-          <label>Страна<select value={criteria.country} onChange={(e) => update({ country: e.target.value as Criteria["country"] })}>
-            {countries.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </select></label>
+          <TourDestinationFields initial={{ country: criteria.country, destination: criteria.destination }} onChange={update} />
         </div>}
         {step === 2 && <div className="date-step">
           <Calendar from={criteria.from} to={criteria.to} select={selectDate} />

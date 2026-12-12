@@ -2,12 +2,12 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
-import { busTours, languages, translationQuote, visaOptions, type CatalogSettings } from "./stage-data";
-import { fingerprint, flightMarkup, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
+import { busTours, catalogVisas, languages, translationQuote, type CatalogSettings } from "./stage-data";
+import { fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
 import { getTour, isDate, shortDate, totalPrice } from "./tours";
 import { hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchSchema, hotels, matchesHotel, validHotelSearch } from "./hotels";
 import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
-import { flightEstimate, flightEstimateId, flightEstimateMarkup } from "./flight-estimate";
+import { flightEstimate, flightEstimateId } from "./flight-estimate";
 import { intercityFlightProgram, matchingFlightPrograms, programOfferPrefix } from "./intercity-program";
 
 const baseInput = {
@@ -60,9 +60,9 @@ async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
         date: data.checkIn, nights: quote.nights, adults: data.adults, children: data.children, price: quote.total, details };
     }
     case "visa": {
-      const option = visaOptions.find(({ id }) => id === data.offer);
+      const option = catalogVisas(catalog).find(({ id }) => id === data.offer);
       if (!option) throw new StageError("Выберите страну и вид визы.");
-      return { slug: option.id, name: "Визовая консультация", destination: option.country, date: "", nights: 0, adults: 1, children: 0, price: catalog.visaPrices[option.id] ?? option.price, details: option.type };
+      return { slug: option.id, name: "Визовая консультация", destination: option.country, date: "", nights: 0, adults: 1, children: 0, price: option.price, details: option.type };
     }
     case "translation": {
       if (data.from === data.to || !languages.includes(data.from) || !languages.includes(data.to)) throw new StageError("Выберите разные исходный и целевой языки.");
@@ -78,10 +78,11 @@ async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
     case "feedback": return { slug: "feedback", name: "Обращение в VIP TOURS", destination: "", date: "", nights: 0, adults: 1, children: 0, price: 0, details: data.message };
     case "flight": {
       if (!validFlightSearch(data)) throw new StageError("Проверьте маршрут и даты вылета.");
+      const markup = catalog.flightMarkup ?? 15;
       if (data.offer === flightEstimateId) {
-        const estimate = flightEstimate(data);
+        const estimate = flightEstimate(data, markup);
         if (estimate.total !== data.expectedTotal) throw new StageError("Расчётная цена изменилась. Повторите поиск.", 409);
-        const details = `${flightRequestDetails(data, undefined)}. Расчётный бюджет со сбором ${flightEstimateMarkup}%. ${estimate.basis}`;
+        const details = `${flightRequestDetails(data, undefined)}. Расчётный бюджет со сбором ${markup}%. ${estimate.basis}`;
         return { slug: flightEstimateId, name: "Подбор авиабилетов", destination: `${data.from} → ${data.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: estimate.total, details };
       }
       if (data.offer.startsWith(programOfferPrefix)) {
@@ -89,7 +90,7 @@ async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
         if (!program) throw new StageError("Полётная программа обновилась. Повторите поиск или оставьте заявку на подбор.", 409);
         return { slug: program.id, name: "Подбор авиабилетов", destination: `${program.from} → ${program.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: 0, details: `Полётная программа ИНТЕРСИТИ · ${program.carrier} · ${program.period}. ${flightRequestDetails(data, undefined)}` };
       }
-      const quote = data.offer ? flightQuotes(data, catalog.flightMarkup ?? 10).find((item) => item.id === data.offer) : undefined;
+      const quote = data.offer ? flightQuotes(data, markup).find((item) => item.id === data.offer) : undefined;
       if (data.offer && (!quote || quote.total !== data.expectedTotal)) throw new StageError("Предварительная цена изменилась. Обновите результаты поиска.", 409);
       return { slug: quote?.id ?? "flight-request", name: "Подбор авиабилетов", destination: `${data.from} → ${data.to}`, date: data.date, nights: 0, adults: data.passengers, children: 0, price: quote?.total ?? 0, details: flightRequestDetails(data, quote) };
     }
@@ -110,9 +111,8 @@ export async function applicationPrice(raw: unknown) {
   const scope = await visitScope();
   const agentId = form && typeof form === "object" && "agencyId" in form && typeof form.agencyId === "string" ? form.agencyId : undefined;
   const agency = await requestedAgency(scope, agentId);
-  const catalog = await readCatalog(scope);
-  const values = result.data.service === "flight" ? { ...catalog, flightMarkup: await flightMarkup(scope, catalog.flightMarkup) } : catalog;
-  const offer = await offerDetails(result.data, values);
+  const catalog = await readCatalog();
+  const offer = await offerDetails(result.data, catalog);
   const coupon = promoQuote(catalog, result.data.service === "flight" ? "" : result.data.promo, result.data.service, offer.price, agency?.id);
   return { data: result.data, scope, agencyId: agency?.id ?? null, offer, coupon };
 }
@@ -151,7 +151,7 @@ export async function createApplication(raw: unknown) {
     SELECT ${reference}, ${token}, ${idempotencyKey}, ${key}, ${offer.slug}, ${offer.name}, ${offer.destination}, ${offer.date},
       ${offer.nights}, ${offer.adults}, ${offer.children}, ${coupon.total}, ${name}, ${contact}, ${new Date().toISOString()},
       ${selection.data.service}, ${offer.details}, ${scope}, ${agency?.id ?? null}, ${coupon.code || null}, ${coupon.discount}
-    WHERE ${promoCapacity(scope, coupon.code, coupon.limit)} ON CONFLICT(idempotency_key) DO NOTHING`);
+    WHERE ${promoCapacity(coupon.code, coupon.limit)} ON CONFLICT(idempotency_key) DO NOTHING`);
   if (insertion.meta.changes) return { reference, statusPath: `/request-status/${token}`, created: true };
   const repeated = await existing();
   if (repeated) return repeated;

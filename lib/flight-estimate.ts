@@ -50,7 +50,6 @@ const cityAliases = new Map(Object.entries({
 
 export const suggestedFlightCities = Object.keys(commonCities);
 export const flightEstimateId = "route-estimate";
-export const flightEstimateMarkup = 15;
 
 // Direct one-way economy offers observed in FlightPowers on 2026-12-08.
 // The USD/BYN exchange rate is the NBRB rate for that observation date.
@@ -102,7 +101,7 @@ function directDistance(from: Coordinates, to: Coordinates) {
   return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, square)));
 }
 
-export function flightEstimate(search: FlightSearch) {
+export function flightEstimate(search: FlightSearch, markup: 10 | 15) {
   const originCode = airportCodeFor(search.from);
   const destinationCode = airportCodeFor(search.to);
   const from = originCode ? airportCoordinates.get(originCode) : undefined;
@@ -130,7 +129,7 @@ export function flightEstimate(search: FlightSearch) {
   }
 
   return {
-    total: Math.round(base * (100 + flightEstimateMarkup)) / 100,
+    total: Math.round(base * (100 + markup)) / 100,
     basis,
   };
 }

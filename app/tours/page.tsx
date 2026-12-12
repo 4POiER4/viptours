@@ -21,7 +21,7 @@ export default async function ToursPage({ searchParams }: { searchParams: Promis
       <h1>{editing ? "Поиск туров" : "По вашим параметрам"}</h1>
       <p className="page-intro">Выберите предложение и оставьте тестовую заявку на конкретный тур.</p>
       {!editing && <div className="search-summary">
-        <span><MapPin size={17} />{criteria.city} · {country}</span>
+        <span><MapPin size={17} />{criteria.city} · {criteria.destination ? `${criteria.destination}, ${country}` : country}</span>
         {validDates && <span><CalendarDays size={17} />{shortDate(criteria.from)} — {shortDate(criteria.to)}</span>}
         <span><UsersRound size={17} />{groupSize(criteria.adults, criteria.children)}</span>
       </div>}
@@ -36,7 +36,7 @@ export default async function ToursPage({ searchParams }: { searchParams: Promis
         <Search size={30} />
         <h2>Подходящих туров пока нет</h2>
         <p>Попробуйте расширить период вылета, изменить направление или убрать ограничение по бюджету.</p>
-        <a className="button button-soft" href="/tours">Сбросить параметры</a>
+        <a className="button button-soft" href={agency ? `/tours?agency=${encodeURIComponent(agency)}` : "/tours"}>Сбросить параметры</a>
       </section>}
     </div>
   );

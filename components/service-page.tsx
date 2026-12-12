@@ -1,6 +1,6 @@
 import { ServiceApplication } from "@/components/service-application";
 import { activeAgency, readCatalog, visitScope } from "@/lib/stage-store";
-import { visaOptions } from "@/lib/stage-data";
+import { catalogVisas } from "@/lib/stage-data";
 import { money } from "@/lib/tours";
 
 const pages = {
@@ -12,7 +12,7 @@ const pages = {
 
 export async function ServicePage({ service, agency }: { service: keyof typeof pages; agency?: string }) {
   const scope = await visitScope();
-  const catalog = await readCatalog(scope);
+  const catalog = await readCatalog();
   const selectedAgency = agency ? await activeAgency(scope, agency) : undefined;
   const content = pages[service];
   return <div className="container inner-page">
@@ -21,7 +21,7 @@ export async function ServicePage({ service, agency }: { service: keyof typeof p
     <div className="service-layout">
       {service === "visa" ? <section className="panel service-copy">
         <h2>Страны и виды виз</h2>
-        <ul className="quote-lines">{visaOptions.map((option) => <li key={option.id}><span><strong>{option.country}</strong><br />{option.type}</span><strong>от {money(catalog.visaPrices[option.id] ?? option.price)}</strong></li>)}</ul>
+        <ul className="quote-lines">{catalogVisas(catalog).map((option) => <li key={option.id}><span><strong>{option.country}</strong><br />{option.type}</span><strong>от {money(option.price)}</strong></li>)}</ul>
         <p>Стоимость указана за сопровождение. Консульские сборы и условия уточняются отдельно.</p>
       </section> : <section className="panel service-copy">
         {service === "custom" ? <>

@@ -60,6 +60,7 @@ export const reservations = sqliteTable("stage_reservations", {
   promo: text("promo"),
   discount: integer("discount").notNull().default(0),
   pendingPrice: integer("pending_price"),
+  dueAt: text("due_at"),
   status: text("status", { enum: ["pending", "price_changed", "confirmed", "rejected", "cancelled"] }).notNull(),
   payment: text("payment", { enum: ["none", "unpaid", "processing", "declined", "paid", "refund_requested", "refunded"] }).notNull(),
   createdAt: text("created_at").notNull(),
@@ -93,6 +94,33 @@ export const agencyMembers = sqliteTable("stage_agency_members", {
   id: text("id").primaryKey(),
   agencyId: text("agency_id").notNull(),
   email: text("email").notNull(),
+  accountId: text("account_id"),
   role: text("role", { enum: ["agent", "viewer"] }).notNull(),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
+});
+
+export const siteAccounts = sqliteTable("site_accounts", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  password: text("password").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const siteSessions = sqliteTable("site_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  accountId: text("account_id").notNull(),
+  role: text("role", { enum: ["admin", "agent"] }).notNull(),
+  expiresAt: integer("expires_at").notNull(),
+}, (table) => [index("site_sessions_expiry").on(table.expiresAt)]);
+
+export const siteLoginLimits = sqliteTable("site_login_limits", {
+  key: text("key").primaryKey(),
+  hits: integer("hits").notNull(),
+  until: integer("until").notNull(),
+}, (table) => [index("site_login_limits_expiry").on(table.until)]);
+
+export const agencyInvitations = sqliteTable("site_agency_invitations", {
+  memberId: text("member_id").primaryKey().references(() => agencyMembers.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: integer("expires_at").notNull(),
 });

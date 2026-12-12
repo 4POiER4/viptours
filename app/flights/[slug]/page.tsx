@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { FlightRequestForm } from "@/components/flight-request-form";
 import { cabinNames, defaultFlightSearch, flightQuotes, flightRequestDetails, flightSearchParams, flightSearchQuery, validFlightSearch } from "@/lib/flight-quotes";
-import { flightEstimate, flightEstimateId, flightEstimateMarkup } from "@/lib/flight-estimate";
+import { flightEstimate, flightEstimateId } from "@/lib/flight-estimate";
 import { flights } from "@/lib/stage-data";
 import { activeAgency, flightMarkup, visitScope } from "@/lib/stage-store";
 import { money, shortDate, toSearchParams } from "@/lib/tours";
@@ -23,8 +23,9 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
   const isProgram = slug.startsWith(programOfferPrefix);
   const program = isProgram ? matchingFlightPrograms(await intercityFlightProgram(), search).find((item) => item.id === slug) : undefined;
   const selectedSearch = program ? { ...search, from: program.from, to: program.to } : search;
-  const estimate = slug === flightEstimateId ? flightEstimate(search) : undefined;
-  const quote = slug === "request" || isProgram || estimate ? undefined : flightQuotes(search, await flightMarkup(scope)).find((item) => item.id === slug);
+  const markup = await flightMarkup();
+  const estimate = slug === flightEstimateId ? flightEstimate(search, markup) : undefined;
+  const quote = slug === "request" || isProgram || estimate ? undefined : flightQuotes(search, markup).find((item) => item.id === slug);
   const back = `/flights?${flightSearchQuery(search, agency?.id ?? "")}`;
   if (slug !== "request" && !quote && !isProgram && !estimate) redirect(back);
 
@@ -36,7 +37,7 @@ export default async function FlightRequest({params,searchParams}: {params:Promi
         {program && <p><strong>Цена по запросу</strong></p>}
         {isProgram && !program && <p>Эта запись полётной программы сейчас недоступна. Можно оставить заявку на указанный маршрут.</p>}
         {quote && <p className="price-line"><span>Предварительно за всех, с сервисным сбором</span><strong>{money(quote.total)}</strong></p>}
-        {estimate && <p className="price-line"><span>Расчётный бюджет за всех, со сбором {flightEstimateMarkup}%</span><strong>{money(estimate.total)}</strong></p>}
+        {estimate && <p className="price-line"><span>Расчётный бюджет за всех, со сбором {markup}%</span><strong>{money(estimate.total)}</strong></p>}
         {estimate && <p>{estimate.basis}</p>}
         <p>Менеджер проверит рейс и наличие мест, затем согласует итоговую стоимость по телефону.</p>
       </section>

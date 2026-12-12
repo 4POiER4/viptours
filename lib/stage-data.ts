@@ -5,8 +5,8 @@ export const busTours = [
 ];
 
 export const excursions = [
-  { slug: "minsk-walk", name: "Прогулка по Минску", route: "Верхний город и Троицкое предместье", place: "Площадь Свободы, у городской ратуши", language: "Русский", time: "11:00 · 3 часа", dates: ["2027-06-14", "2027-06-18", "2027-06-21"], price: 55, seats: 8, photo: "/images/minsk.webp" },
-  { slug: "castles-guide", name: "Замки Беларуси", route: "Мирский замок и дворец в Несвиже", place: "Минск, возле центрального автовокзала", language: "Русский", time: "08:30 · 1 день", dates: ["2027-06-14", "2027-06-19", "2027-06-21"], price: 80, seats: 6, photo: "/images/castles.webp" },
+  { slug: "minsk-walk", name: "Прогулка по Минску", country: "Беларусь", destinations: ["Минск"], route: "Верхний город и Троицкое предместье", place: "Площадь Свободы, у городской ратуши", language: "Русский", time: "11:00 · 3 часа", dates: ["2027-06-14", "2027-06-18", "2027-06-21"], price: 55, seats: 8, photo: "/images/minsk.webp" },
+  { slug: "castles-guide", name: "Замки Беларуси", country: "Беларусь", destinations: ["Мир", "Несвиж"], route: "Мирский замок и дворец в Несвиже", place: "Минск, возле центрального автовокзала", language: "Русский", time: "08:30 · 1 день", dates: ["2027-06-14", "2027-06-19", "2027-06-21"], price: 80, seats: 6, photo: "/images/castles.webp" },
 ];
 
 export const flights = [
@@ -32,6 +32,9 @@ export const documents = [
 
 export const languages = ["Русский", "Белорусский", "Английский", "Итальянский", "Польский", "Немецкий"];
 
+export type VisaOption = (typeof visaOptions)[number];
+export type TranslationDocument = (typeof documents)[number];
+
 export type CatalogSettings = {
   banner: string;
   about: string;
@@ -45,13 +48,15 @@ export type CatalogSettings = {
   excursionTitles?: Record<string, string>;
   flightMarkup?: 10 | 15;
   coupons?: Record<string, Coupon>;
+  visaOptions?: VisaOption[];
+  translationDocuments?: TranslationDocument[];
 };
 
 export const baseCatalog: CatalogSettings = {
   banner: "", about: "VIP TOURS Travel — туры, экскурсии и индивидуальные поездки из Беларуси.",
   contacts: "Чтобы связаться с менеджером, оставьте заявку. На стенде обращение сохраняется как тестовое.",
   visaPrices: {}, translationPrices: {}, excursionPrices: {}, excursionSeats: {}, excursionDates: {},
-  flightMarkup: 10,
+  flightMarkup: 15,
 };
 
 export type Coupon = {
@@ -88,11 +93,18 @@ export const requestStatusLabels = {
   closed: "Закрыта",
 };
 
+export function catalogVisas(catalog: CatalogSettings) {
+  return catalog.visaOptions ?? visaOptions.map((item) => ({ ...item, price: catalog.visaPrices[item.id] ?? item.price }));
+}
+
+export function catalogDocuments(catalog: CatalogSettings) {
+  return catalog.translationDocuments ?? documents.map((item) => ({ ...item, price: catalog.translationPrices[item.id] ?? item.price }));
+}
+
 export function translationQuote(items: Record<string, number>, rush: boolean, certified: boolean, catalog: CatalogSettings) {
-  return documents.filter(({ id }) => items[id] > 0).map((document) => {
+  return catalogDocuments(catalog).filter(({ id }) => items[id] > 0).map((document) => {
     const quantity = items[document.id];
-    const rate = catalog.translationPrices[document.id] ?? document.price;
-    const price = rate + (certified ? 15 : 0) + (rush ? 12 : 0);
+    const price = document.price + (certified ? 15 : 0) + (rush ? 12 : 0);
     return { ...document, quantity, price, total: quantity * price };
   });
 }

@@ -9,11 +9,11 @@ export default async function Excursion({params,searchParams}: {params:Promise<{
   const item = excursions.find((entry) => entry.slug === slug);
   if (!item) notFound();
   const scope = await visitScope();
-  const catalog = await readCatalog(scope);
+  const catalog = await readCatalog();
   const { agency: agencyId } = await searchParams;
   const agency = typeof agencyId === "string" ? await activeAgency(scope, agencyId) : undefined;
   const dates = await Promise.all((catalog.excursionDates[item.slug] ?? item.dates).map(async (date) => ({
-    date, seats: await remainingSeats(scope, item.slug, date, catalog.excursionSeats[item.slug] ?? item.seats),
+    date, seats: await remainingSeats(item.slug, date, catalog.excursionSeats[item.slug] ?? item.seats),
   })));
   return <div className="container inner-page"><a className="back-link" href={agency ? `/excursions?agency=${agency.id}` : "/excursions"}>К экскурсиям</a>
     <div className="offer-layout"><article className="offer-content">

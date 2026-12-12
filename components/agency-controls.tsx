@@ -10,7 +10,7 @@ export function StageAction({ path, data, label, soft = false }: { path: string;
     setBusy(true); setError("");
     try {
       const result = await postStage(path, data);
-      if (result.path && /^\/agents\?agency=[a-f0-9-]{36}$/.test(result.path)) window.location.assign(result.path);
+      if (result.path?.startsWith("/agents/") && !result.path.startsWith("//")) window.location.assign(result.path);
       else window.location.reload();
     }
     catch (err) { setError(err instanceof Error ? err.message : "Стенд не сохранил данные."); setBusy(false); }
@@ -19,7 +19,7 @@ export function StageAction({ path, data, label, soft = false }: { path: string;
     {error && <p className="form-error" role="alert">{error}</p>}</div>;
 }
 
-export function AgencyRegistration() {
+export function AgencyRegistration({ preview }: { preview: boolean }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -30,16 +30,22 @@ export function AgencyRegistration() {
       const response = await fetch("/api/agency/register", { method: "POST", body: form });
       const body = await response.json() as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "Не удалось сохранить заявку.");
-      window.location.assign("/agents");
+      window.location.assign("/agents/login?registered=1");
     } catch (problem) { setError(problem instanceof Error ? problem.message : "Не удалось сохранить заявку."); setBusy(false); }
   }
   return <form className="panel stage-form" onSubmit={send}>
-    <h2>Запросить подключение</h2><p className="muted">Укажите вымышленные реквизиты. Пример УНП — 123456789.</p>
+    <h2>Реквизиты агентства</h2>{preview && <p className="muted">Для теста используйте вымышленные данные. Пример УНП — 123456789.</p>}
     <label>Название агентства<input name="name" maxLength={85} required placeholder="Демо Тревел" /></label>
     <div className="two-fields"><label>УНП<input name="unp" pattern="[0-9]{9}" inputMode="numeric" maxLength={9} required /></label><label>Контактное лицо<input name="contactName" minLength={2} maxLength={70} required /></label></div>
-    <div className="two-fields"><label>Рабочий email<input name="email" type="email" required placeholder="agency@example.com" /></label><label>Телефон<input name="phone" type="tel" required placeholder="+375 29 000 00 00" /></label></div>
-    <label>Договор для проверки<input name="document" type="file" accept=".pdf,.txt,application/pdf,text/plain" required /></label>
-    <a className="text-link" href="/samples/agency-agreement.txt" download>Скачать образец для теста</a>
+    <div className="two-fields"><label>Рабочий email для входа<input name="email" type="email" autoComplete="username" required maxLength={120} /></label><label>Телефон<input name="phone" type="tel" required placeholder="+375 29 000 00 00" /></label></div>
+    <div className="two-fields">
+      <label>Пароль для входа<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} placeholder="От 12 символов" required /></label>
+      <label>Повторите пароль<input name="confirmPassword" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
+    </div>
+    <label>Договор для проверки<input name="document" type="file" accept={preview ? ".pdf,.txt" : ".pdf"} required /></label>
+    <label>Дополнительные документы<input name="attachments" type="file" accept=".pdf" multiple /><small>До трёх файлов PDF, до 2 МБ каждый.</small></label>
+    {preview && <a className="text-link" href="/samples/agency-agreement.txt" download>Скачать образец для теста</a>}
+    <label className="checkbox-row"><input name="consent" type="checkbox" required /><span>Согласен на обработку данных для проверки агентства.</span></label>
     {error && <p className="form-error" role="alert">{error}</p>}<button className="button button-primary" disabled={busy} type="submit">Отправить на проверку</button>
   </form>;
 }
@@ -62,18 +68,55 @@ export function SelectionForm({ agencyId, offers }: { agencyId: string; offers: 
 export function MemberForm({ agencyId }: { agencyId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [link, setLink] = useState("");
+  const [copied, setCopied] = useState(false);
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setBusy(true); setError("");
-    try { await postStage("/api/agency", { action:"member", id:agencyId, email:data.get("email"), role:data.get("role"), active:true }); window.location.reload(); }
-    catch (problem) { setError(problem instanceof Error ? problem.message : "Не удалось добавить сотрудника."); setBusy(false); }
+    setLink(""); setCopied(false);
+    try {
+      const { path } = await postStage("/api/agency", { action:"invite", id:agencyId, email:data.get("email"), role:data.get("role") });
+      if (!path) throw new Error("Сайт не вернул приглашение.");
+      setLink(new URL(path, location.origin).href);
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "Не удалось создать приглашение."); }
+    finally { setBusy(false); }
   }
   return <form className="panel stage-form" onSubmit={send}>
-    <h2>Добавить сотрудника</h2><p className="muted">Права начнут действовать при входе сотрудника в закрытый стенд с указанным email.</p>
+    <h2>Пригласить сотрудника</h2>
     <label>Email сотрудника<input name="email" type="email" required /></label>
     <label>Права<select name="role"><option value="agent">Агент · оформлять заказы</option><option value="viewer">Наблюдатель · просмотр</option></select></label>
-    {error && <p role="alert" className="form-error">{error}</p>}<button className="button button-primary" disabled={busy} type="submit">Сохранить доступ</button>
+    {error && <p role="alert" className="form-error">{error}</p>}<button className="button button-primary" disabled={busy} type="submit">Создать приглашение</button>
+    {link && <div className="stage-fields">
+      <label>Ссылка для сотрудника<input value={link} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
+      <p className="muted">Передайте эту ссылку сотруднику. Она одноразовая и действует семь дней.</p>
+      <button className="button button-outline" type="button" onClick={async () => {
+        try { await navigator.clipboard.writeText(link); setCopied(true); }
+        catch { setError("Скопируйте ссылку из поля."); }
+      }}>{copied ? "Ссылка скопирована" : "Скопировать приглашение"}</button>
+    </div>}
+  </form>;
+}
+
+export function AcceptAgencyInvitation({ token }: { token: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return <form className="panel stage-form" onSubmit={async (event) => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setBusy(true); setError("");
+    try {
+      await postStage("/api/agency", { action: "accept", email: values.get("email"), password: values.get("password"), token });
+      window.location.assign("/agents/login?invited=1");
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось принять приглашение.");
+      setBusy(false);
+    }
+  }}>
+    <label>Рабочий email<input name="email" type="email" autoComplete="username" required maxLength={120} /></label>
+    <label>Пароль<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
+    {error && <p role="alert" className="form-error">{error}</p>}
+    <button className="button button-primary" disabled={busy} type="submit">Принять приглашение</button>
   </form>;
 }
 

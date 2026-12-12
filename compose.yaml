@@ -1,0 +1,22 @@
+services:
+  viptours:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      VIPTOURS_ADMIN_EMAIL: ${VIPTOURS_ADMIN_EMAIL:-}
+      VIPTOURS_ADMIN_PASSWORD: ${VIPTOURS_ADMIN_PASSWORD:-}
+      VIPTOURS_ADMIN_TOTP_SECRET: ${VIPTOURS_ADMIN_TOTP_SECRET:-}
+    ports:
+      - "127.0.0.1:${VIPTOURS_PORT:-8080}:8080"
+    volumes:
+      - viptours-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
+
+volumes:
+  viptours-data:

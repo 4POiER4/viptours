@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { reservations } from "@/db/schema";
 import { busTours, excursions, flights, type CatalogSettings } from "./stage-data";
 import { audit, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, validToken, visitScope } from "./stage-store";
+import { getSiteUser, requireAdmin } from "./site-auth";
 import { getTour, isDate } from "./tours";
 
 const quoteInput = z.object({
@@ -54,15 +55,15 @@ export async function bookingQuote(raw: unknown) {
   const scope = await visitScope();
   const agency = await requestedAgency(scope, data.agencyId);
   if ((data.kind === "tour" || data.kind === "bus") && !agency) throw new StageError("Бронирование тура доступно из кабинета агентства.", 403);
-  const catalog = await readCatalog(scope);
+  const catalog = await readCatalog();
   const offer = offerDetails(data, catalog);
   const price = offer.price * data.participants;
   return { data, scope, agencyId: agency?.id ?? null, offer, price, coupon: promoQuote(catalog, data.promo, data.kind, price, agency?.id) };
 }
 
-export async function remainingSeats(scope: string, offer: string, departure: string, capacity: number) {
+export async function remainingSeats(offer: string, departure: string, capacity: number) {
   const row = await getDb().get<{ used: number }>(sql`SELECT coalesce(sum(participants), 0) AS used FROM stage_reservations
-    WHERE scope=${scope} AND offer=${offer} AND departure=${departure} AND status NOT IN ('cancelled', 'rejected')`);
+    WHERE offer=${offer} AND departure=${departure} AND status NOT IN ('cancelled', 'rejected')`);
   return Math.max(0, capacity - (row?.used ?? 0));
 }
 
@@ -97,21 +98,21 @@ export async function createBooking(raw: unknown) {
     SELECT ${ref}, ${token}, ${data.idempotencyKey}, ${key}, ${scope}, ${agencyId}, ${data.kind}, ${data.offer}, ${offer.name}, ${offer.route},
       ${data.date}, ${data.returnDate ?? null}, ${offer.fare}, ${data.participants}, ${JSON.stringify(data.travelers)}, ${data.contact},
       ${price}, ${coupon.total}, ${coupon.code || null}, ${coupon.discount}, ${state}, ${payment}, ${now}, ${now}
-    WHERE ${promoCapacity(scope, coupon.code, coupon.limit)} AND ${data.participants} +
+    WHERE ${promoCapacity(coupon.code, coupon.limit)} AND ${data.participants} +
       (SELECT coalesce(sum(participants), 0) FROM stage_reservations WHERE scope=${scope} AND offer=${data.offer} AND departure=${data.date}
         AND status NOT IN ('cancelled','rejected')) <= ${offer.capacity}
     ON CONFLICT(idempotency_key) DO NOTHING`);
   if (inserted.meta.changes) return { reference: ref, statusPath: `/orders/${token}`, created: true };
   const repeated = await original();
   if (repeated) return repeated;
-  if (await remainingSeats(scope, data.offer, data.date, offer.capacity) < data.participants) throw new StageError("Свободных мест меньше, чем участников.", 409);
+  if (await remainingSeats(data.offer, data.date, offer.capacity) < data.participants) throw new StageError("Свободных мест меньше, чем участников.", 409);
   throw new StageError("Лимит применений промокода исчерпан.", 409);
 }
 
 export async function visibleBooking(token: string): Promise<Booking | undefined> {
   if (!validToken(token)) return undefined;
   const order = await getDb().query.reservations.findFirst({ where: eq(reservations.token, token) });
-  if (!order?.agencyId) return order;
+  if (!order?.agencyId || (await getSiteUser())?.role === "admin") return order;
   try { await requestedAgency(await visitScope(), order.agencyId, false); }
   catch { return undefined; }
   return order;
@@ -128,20 +129,22 @@ function nextState(order: Booking, action: string): OrderChange | undefined {
     case "supplier_reject": if (withSupplier && status === "pending") return { status: "rejected" }; break;
     case "supplier_price": if (withSupplier && status === "pending") return { status: "price_changed", pendingPrice: order.price + 120 }; break;
     case "confirm_price": if (status === "price_changed" && order.pendingPrice !== null) return { status: "confirmed", price: order.pendingPrice, pendingPrice: null }; break;
-    case "pay": if (flight && status === "confirmed" && ["unpaid", "processing", "declined"].includes(payment)) return { payment: "paid" }; break;
+    case "pay": if ((flight || order.agencyId) && status === "confirmed" && ["none", "unpaid", "processing", "declined"].includes(payment)) return { payment: "paid" }; break;
     case "delay": if (flight && status === "confirmed" && ["unpaid", "declined"].includes(payment)) return { payment: "processing" }; break;
     case "decline": if (flight && status === "confirmed" && ["unpaid", "processing"].includes(payment)) return { payment: "declined" }; break;
-    case "refund": if (flight && status === "confirmed" && payment === "paid") return { payment: "refund_requested" }; break;
-    case "refund_confirm": if (flight && payment === "refund_requested") return { payment: "refunded", status: "cancelled" }; break;
+    case "refund": if (status === "confirmed" && payment === "paid") return { payment: "refund_requested" }; break;
+    case "refund_confirm": if (payment === "refund_requested") return { payment: "refunded", status: "cancelled" }; break;
     case "cancel": if (["pending", "confirmed", "price_changed"].includes(status) && !["paid", "processing", "refund_requested", "refunded"].includes(payment)) return { status: "cancelled", pendingPrice: null }; break;
     case "request_change": if (withSupplier && status === "confirmed") return { status: "pending" }; break;
   }
 }
 
 export async function changeBooking(token: string, action: string) {
+  const staffAction = ["supplier_confirm", "supplier_reject", "supplier_price", "pay", "delay", "decline", "refund_confirm"].includes(action);
+  if (staffAction) await requireAdmin();
   const order = await visibleBooking(token);
   if (!order) throw new StageError("Бронирование не найдено.", 404);
-  if (order.agencyId) await requestedAgency(await visitScope(), order.agencyId);
+  if (order.agencyId && (await getSiteUser())?.role !== "admin") await requestedAgency(await visitScope(), order.agencyId);
   const change = nextState(order, action);
   if (!change) {
     if ((action === "pay" && order.payment === "paid") || (action === "refund" && order.payment === "refund_requested") ||
@@ -154,6 +157,15 @@ export async function changeBooking(token: string, action: string) {
   )).returning({ reference: reservations.reference });
   if (!result.length) throw new StageError("Статус изменился. Обновите страницу.", 409);
   await audit(order.scope, order.reference, action);
+}
+
+export async function setPaymentDue(token: string, dueAt: string | null) {
+  const user = await requireAdmin();
+  if (!validToken(token)) throw new StageError("Бронирование не найдено.", 404);
+  const rows = await getDb().update(reservations).set({ dueAt, updatedAt: new Date().toISOString() })
+    .where(and(eq(reservations.token, token), eq(reservations.status, "confirmed"))).returning({ reference: reservations.reference });
+  if (!rows.length) throw new StageError("Срок оплаты можно установить для подтверждённого заказа.", 409);
+  await audit(user.userId, rows[0].reference, "Обновлён срок оплаты");
 }
 
 export const bookingLabels: Record<Booking["status"], string> = {

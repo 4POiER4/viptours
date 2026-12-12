@@ -2,7 +2,9 @@
 
 import { type FormEvent, useState } from "react";
 import { ContactFields, PromoField, useStageSubmission } from "./checkout-tools";
-import { documents, languages, translationQuote, visaOptions, type CatalogSettings } from "@/lib/stage-data";
+import { LocationPicker } from "./location-picker";
+import { commonCountries, commonDestinationCities } from "@/lib/locations";
+import { catalogDocuments, catalogVisas, languages, translationQuote, type CatalogSettings } from "@/lib/stage-data";
 import { money } from "@/lib/tours";
 
 function value(form: FormData, key: string) { return String(form.get(key) ?? ""); }
@@ -10,16 +12,18 @@ function value(form: FormData, key: string) { return String(form.get(key) ?? "")
 export function ServiceApplication({ service, catalog, agencyId }: {
   service: "visa" | "translation" | "custom" | "feedback"; catalog: CatalogSettings; agencyId?: string;
 }) {
-  const [visa, setVisa] = useState(visaOptions[0].id);
+  const visas = catalogVisas(catalog);
+  const documents = catalogDocuments(catalog);
+  const [visa, setVisa] = useState(visas[0]?.id ?? "");
   const [from, setFrom] = useState(languages[0]);
   const [to, setTo] = useState(languages[2]);
-  const [items, setItems] = useState<Record<string, number>>({ passport: 1 });
+  const [items, setItems] = useState<Record<string, number>>(documents[0] ? { [documents[0].id]: 1 } : {});
   const [rush, setRush] = useState(false);
   const [certified, setCertified] = useState(false);
   const [applied, setApplied] = useState<{ code: string; selection: string }>();
   const { busy, error, submit } = useStageSubmission("/api/requests");
   const rows = translationQuote(items, rush, certified, catalog);
-  const visaPrice = catalog.visaPrices[visa] ?? visaOptions.find(({ id }) => id === visa)?.price ?? 0;
+  const visaPrice = visas.find(({ id }) => id === visa)?.price ?? 0;
   const selection = service === "visa" ? { service, offer: visa, agencyId } : { service, from, to, items, rush, certified, agencyId };
   const quoteKey = JSON.stringify(selection);
 
@@ -40,7 +44,9 @@ export function ServiceApplication({ service, catalog, agencyId }: {
     {agencyId && <p className="muted">Заявка для клиента агентства появится в кабинете.</p>}
     {service === "visa" && <>
       <label>Страна и вид визы<select value={visa} onChange={(e) => setVisa(e.target.value)}>
-        {visaOptions.map((option) => <option key={option.id} value={option.id}>{option.country} · {option.type}</option>)}
+        {[...new Set(visas.map(({ country }) => country))].map((country) => <optgroup key={country} label={country}>
+          {visas.filter((option) => option.country === country).map((option) => <option key={option.id} value={option.id}>{option.country} · {option.type}</option>)}
+        </optgroup>)}
       </select></label>
       <p className="price-line"><span>Ориентировочная стоимость</span><strong>{money(visaPrice)}</strong></p>
     </>}
@@ -50,7 +56,7 @@ export function ServiceApplication({ service, catalog, agencyId }: {
         <label>Целевой язык<select value={to} onChange={(e) => setTo(e.target.value)}>{languages.map((language) => <option key={language}>{language}</option>)}</select></label>
       </div>
       <fieldset className="document-list"><legend>Документы</legend>
-        {documents.map((document) => <label key={document.id}><span>{document.name}<small>{money((catalog.translationPrices[document.id] ?? document.price) + (rush ? 12 : 0) + (certified ? 15 : 0))} / {document.unit}</small></span>
+        {documents.map((document) => <label key={document.id}><span>{document.name}<small>{money(document.price + (rush ? 12 : 0) + (certified ? 15 : 0))} / {document.unit}</small></span>
           <input type="number" aria-label={`${document.name}, количество`} min={0} max={20} value={items[document.id] ?? 0} onChange={(e) => setItems({ ...items, [document.id]: e.target.valueAsNumber || 0 })} />
         </label>)}
       </fieldset>
@@ -60,7 +66,11 @@ export function ServiceApplication({ service, catalog, agencyId }: {
       <p className="price-line"><span>Ориентировочный итог</span><strong>{money(rows.reduce((sum, row) => sum + row.total, 0))}</strong></p>
     </>}
     {service === "custom" && <>
-      <div className="two-fields"><label>Формат<select name="journey"><option value="tour">Индивидуальный тур</option><option value="excursion">Экскурсия</option></select></label><label>Направление<input name="place" maxLength={100} placeholder="Куда хотите поехать" required /></label></div>
+      <div className="two-fields">
+        <label>Формат<select name="journey"><option value="tour">Индивидуальный тур</option><option value="excursion">Экскурсия</option></select></label>
+        <LocationPicker name="place" label="Направление" placeholder="Город или страна" required
+          groups={[{ label: "Страны", items: commonCountries }, { label: "Города и курорты", items: commonDestinationCities, matchCountry: true }]} />
+      </div>
       <div className="two-fields"><label>С<input name="from" type="date" defaultValue="2027-06-14" required /></label><label>По<input name="to" type="date" defaultValue="2027-06-21" required /></label></div>
       <div className="two-fields"><label>Взрослые<input name="adults" type="number" min={1} max={6} defaultValue={2} required /></label><label>Дети<input name="children" type="number" min={0} max={4} defaultValue={0} required /></label></div>
       <label>Бюджет на поездку, BYN<input name="budget" type="number" min={0} max={100000} /></label>

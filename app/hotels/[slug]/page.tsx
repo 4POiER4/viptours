@@ -24,7 +24,7 @@ export default async function HotelDetails({ params, searchParams }: {
   if (!validHotelSearch(search) || (hotel ? !matchesHotel(hotel, search) : !search.place)) redirect(back);
   const scope = await visitScope();
   if (agency && !await activeAgency(scope, agency)) notFound();
-  const catalog = await readCatalog(scope);
+  const catalog = await readCatalog();
   const nightly = hotel ? catalog.hotelPrices?.[hotel.slug] ?? hotel.price : 0;
   const quote = hotelQuote(search, nightly);
 

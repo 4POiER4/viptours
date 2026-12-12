@@ -4,8 +4,8 @@ import { verifyPromoLimit } from "@/lib/stage-store";
 
 export function POST(request: Request) {
   return apiJson(request, async (input) => {
-    const { offer, coupon, scope } = await applicationPrice(input);
-    await verifyPromoLimit(scope, coupon);
+    const { offer, coupon } = await applicationPrice(input);
+    await verifyPromoLimit(coupon);
     return jsonReply({ price: offer.price, discount: coupon.discount, total: coupon.total });
   });
 }

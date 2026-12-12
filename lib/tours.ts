@@ -1,3 +1,5 @@
+import { uniqueLocations } from "./locations";
+
 export const formats = [
   { value: "sea", label: "На море", country: "turkey", nights: [7, 10] },
   { value: "city", label: "По городам", country: "belarus", nights: [1, 4] },
@@ -18,6 +20,7 @@ export type Criteria = {
   format: (typeof formats)[number]["value"];
   country: (typeof countries)[number]["value"];
   city: (typeof cities)[number];
+  destination: string;
   from: string;
   to: string;
   minNights: number;
@@ -31,7 +34,7 @@ export type Criteria = {
 };
 
 export const defaultCriteria: Criteria = {
-  format: "sea", country: "turkey", city: "Минск", from: "2027-06-14", to: "2027-06-21",
+  format: "sea", country: "turkey", city: "Минск", destination: "", from: "2027-06-14", to: "2027-06-21",
   minNights: 7, maxNights: 10, adults: 2, children: 0, budget: 5000, hotel: "", meals: "", minRating: 0,
 };
 
@@ -41,6 +44,7 @@ type Tour = {
   place: string;
   country: Exclude<Criteria["country"], "any">;
   city: Criteria["city"];
+  destinations: string[];
   format: Exclude<Criteria["format"], "any">;
   departure: string;
   nights: number;
@@ -58,48 +62,52 @@ type Tour = {
 
 export const tours: Tour[] = [
   {
-    slug: "antalya-sea", name: "Неделя в Анталье", place: "Анталья, Турция", country: "turkey", city: "Минск",
+    slug: "antalya-sea", name: "Неделя в Анталье", place: "Анталья, Турция", country: "turkey", city: "Минск", destinations: ["Анталья"],
     format: "sea", departure: "2027-06-14", nights: 7, price: 1620, childPrice: 920,
     image: "/images/antalya.webp", imageAlt: "Песчаный пляж у бирюзового моря",
     tag: "Всё включено", hotel: "Демо отель Antalya Beach", meals: "all", rating: 4.4, summary: "Пляжный отдых с прямым перелётом из Минска, отелем у моря и свободным временем для прогулок по городу.",
     included: ["Перелёт из Минска и обратно", "7 ночей в отеле 4 звезды", "Питание «всё включено»", "Групповой трансфер"],
   },
   {
-    slug: "side-family", name: "Отдых в Сиде", place: "Сиде, Турция", country: "turkey", city: "Минск",
+    slug: "side-family", name: "Отдых в Сиде", place: "Сиде, Турция", country: "turkey", city: "Минск", destinations: ["Сиде"],
     format: "sea", departure: "2027-06-17", nights: 8, price: 1890, childPrice: 1030,
     image: "/images/side.webp", imageAlt: "Морской берег на закате", tag: "Семейный отдых", hotel: "Демо отель Side Family", meals: "half", rating: 4.5,
     summary: "Восемь ночей на побережье. Можно провести день на пляже или съездить в исторический центр Сиде.",
     included: ["Перелёт из Минска и обратно", "8 ночей в отеле", "Завтраки и ужины", "Групповой трансфер"],
   },
   {
-    slug: "kemer-coast", name: "Море и горы Кемера", place: "Кемер, Турция", country: "turkey", city: "Минск",
+    slug: "kemer-coast", name: "Море и горы Кемера", place: "Кемер, Турция", country: "turkey", city: "Минск", destinations: ["Кемер"],
     format: "sea", departure: "2027-06-20", nights: 7, price: 1780, childPrice: 980,
     image: "/images/resort.webp", imageAlt: "Зона отдыха у бассейна", tag: "Отель с бассейном", hotel: "Демо отель Kemer Coast", meals: "breakfast", rating: 4.2,
     summary: "Неделя между морем и горами. Достаточно времени для отдыха у воды и прогулок по окрестностям.",
     included: ["Перелёт из Минска и обратно", "7 ночей в отеле", "Завтраки", "Групповой трансфер"],
   },
   {
-    slug: "mir-nesvizh", name: "Мир и Несвиж", place: "Мир и Несвиж, Беларусь", country: "belarus", city: "Минск",
+    slug: "mir-nesvizh", name: "Мир и Несвиж", place: "Мир и Несвиж, Беларусь", country: "belarus", city: "Минск", destinations: ["Мир", "Несвиж"],
     format: "weekend", departure: "2027-06-19", nights: 0, price: 80, childPrice: 55,
     image: "/images/castles.webp", imageAlt: "Мирский замок и Несвижский дворец", tag: "Автобусный тур",
     summary: "Два замковых комплекса за один день. Поездка начинается в Минске и возвращается туда же вечером.",
     included: ["Автобус из Минска и обратно", "Сопровождение гида", "Посещение Мира и Несвижа"],
   },
   {
-    slug: "minsk-city", name: "Минск за выходные", place: "Минск, Беларусь", country: "belarus", city: "Минск",
+    slug: "minsk-city", name: "Минск за выходные", place: "Минск, Беларусь", country: "belarus", city: "Минск", destinations: ["Минск"],
     format: "city", departure: "2027-06-18", nights: 2, price: 290, childPrice: 190,
     image: "/images/minsk.webp", imageAlt: "Панорама Минска", tag: "Городские экскурсии",
     summary: "Исторический центр, архитектура Минска и время на самостоятельные прогулки.",
     included: ["2 ночи в отеле", "Обзорная экскурсия", "Завтраки"],
   },
   {
-    slug: "georgia-mountains", name: "Горные маршруты Грузии", place: "Грузия", country: "georgia", city: "Минск",
+    slug: "georgia-mountains", name: "Горные маршруты Грузии", place: "Грузия", country: "georgia", city: "Минск", destinations: [],
     format: "city", departure: "2027-06-16", nights: 4, price: 1380, childPrice: 940,
     image: "/images/mountains.webp", imageAlt: "Горная долина", tag: "Экскурсионная программа",
     summary: "Знакомство с городом и поездка в горы с остановками у панорамных площадок.",
     included: ["Перелёт из Минска и обратно", "4 ночи в отеле", "Выездная экскурсия", "Трансфер"],
   },
 ];
+
+export function tourDestinations(country: Criteria["country"]) {
+  return uniqueLocations(tours.filter((tour) => country === "any" || tour.country === country).flatMap((tour) => tour.destinations));
+}
 
 export function isDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -123,6 +131,7 @@ export function readCriteria(query: URLSearchParams): Criteria {
   const maxNights = numberParam(query.get("maxNights"), format.nights[1], minNights, 30);
   return {
     format: format.value, country, city,
+    destination: tourDestinations(country).find((value) => value === query.get("destination")) ?? "",
     from: isDate(from) ? from : defaultCriteria.from,
     to: isDate(to) ? to : defaultCriteria.to,
     minNights, maxNights: Math.max(minNights, maxNights),
@@ -159,6 +168,7 @@ export function findTours(criteria: Criteria) {
   return tours.filter((tour) => (
     (criteria.format === "any" || tour.format === criteria.format) &&
     (criteria.country === "any" || tour.country === criteria.country) &&
+    (!criteria.destination || tour.destinations.includes(criteria.destination)) &&
     tour.city === criteria.city && tour.departure >= criteria.from && tour.departure <= criteria.to &&
     tour.nights >= criteria.minNights && tour.nights <= criteria.maxNights &&
     (!criteria.hotel || tour.hotel?.toLowerCase().includes(criteria.hotel.toLowerCase())) &&

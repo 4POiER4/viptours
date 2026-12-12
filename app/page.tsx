@@ -2,7 +2,9 @@ import { BedDouble, BusFront, Camera, MapPinned, Plane, Sparkles } from "lucide-
 import { TripWizard } from "@/components/trip-wizard";
 import { TourCard } from "@/components/tour-card";
 import { tours } from "@/lib/tours";
-import { readCatalog, visitScope } from "@/lib/stage-store";
+import { readCatalog } from "@/lib/stage-store";
+
+export const dynamic = "force-dynamic";
 
 const quickLinks = [
   { label: "Автобусные туры", href: "/bus-tours", Icon: BusFront },
@@ -13,7 +15,7 @@ const quickLinks = [
 ];
 
 export default async function Home() {
-  const catalog = await readCatalog(await visitScope());
+  const catalog = await readCatalog();
   return (
     <div className="container home">
       {catalog.banner && <div className="notice stage-banner">{catalog.banner}</div>}

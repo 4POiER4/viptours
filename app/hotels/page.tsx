@@ -1,10 +1,17 @@
 import { BedDouble, MapPin } from "lucide-react";
+import { LocationPicker } from "@/components/location-picker";
 import { defaultHotelSearch, hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchParams, hotelSearchQuery, hotels, matchesHotel, validHotelSearch } from "@/lib/hotels";
-import { readCatalog, visitScope } from "@/lib/stage-store";
+import { commonCountries, commonDestinationCities, uniqueLocations } from "@/lib/locations";
+import { readCatalog } from "@/lib/stage-store";
 import { duration, money, shortDate, toSearchParams } from "@/lib/tours";
 
 export const metadata = { title: "Отели" };
 export const dynamic = "force-dynamic";
+const hotelLocations = [
+  { label: "Страны", items: uniqueLocations([...commonCountries, ...hotels.map((hotel) => hotel.country)]) },
+  { label: "Города и курорты", items: uniqueLocations([...commonDestinationCities, ...hotels.map((hotel) => hotel.city)]), matchCountry: true },
+  { label: "Отели из каталога", items: uniqueLocations(hotels.map((hotel) => hotel.name)) },
+];
 
 export default async function Hotels({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = toSearchParams(await searchParams);
@@ -13,7 +20,7 @@ export default async function Hotels({ searchParams }: { searchParams: Promise<R
   const search = parsed.data ?? defaults;
   const valid = parsed.success && validHotelSearch(search);
   const agency = query.get("agency") ?? "";
-  const catalog = await readCatalog(await visitScope());
+  const catalog = await readCatalog();
   const results = valid ? hotels.filter((hotel) => matchesHotel(hotel, search)).map((hotel) => {
     const nightly = catalog.hotelPrices?.[hotel.slug] ?? hotel.price;
     return { hotel, nightly, ...hotelQuote(search, nightly) };
@@ -21,16 +28,14 @@ export default async function Hotels({ searchParams }: { searchParams: Promise<R
   const searchQuery = hotelSearchQuery(search, agency);
 
   return <div className="container inner-page">
-    <a className="back-link" href={agency ? `/agents?agency=${encodeURIComponent(agency)}` : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
+    <a className="back-link" href={agency ? `/agents/cabinet?agency=${encodeURIComponent(agency)}` : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
     <h1>Отели</h1>
     <p className="page-intro">Подберите проживание по направлению и датам. Менеджер подтвердит наличие номеров и условия.</p>
     <form className="panel search-form" method="get">
       {agency && <input type="hidden" name="agency" value={agency} />}
       <div className="search-fields">
-        <label>Город, страна или отель
-          <input name="place" list="hotel-places" maxLength={80} defaultValue={query.get("place") ?? search.place} placeholder="Например, Анталья" />
-          <datalist id="hotel-places">{[...new Set(hotels.flatMap(({ city, country }) => [city, country]))].map((place) => <option value={place} key={place} />)}</datalist>
-        </label>
+        <LocationPicker name="place" label="Город, страна или отель" initialValue={query.get("place") ?? search.place}
+          groups={hotelLocations} placeholder="Например, Анталья" maxLength={80} />
         <label>Заезд<input name="checkIn" type="date" defaultValue={query.get("checkIn") ?? search.checkIn} required /></label>
         <label>Выезд<input name="checkOut" type="date" defaultValue={query.get("checkOut") ?? search.checkOut} required /></label>
         <label>Взрослые<input name="adults" type="number" min={1} max={6} defaultValue={query.get("adults") ?? search.adults} required /></label>

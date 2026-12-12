@@ -1,23 +1,32 @@
 import { BusFront, CalendarDays, MapPin } from "lucide-react";
+import { LocationPicker } from "@/components/location-picker";
+import { locationSearchKey, uniqueLocations } from "@/lib/locations";
 import { busTours } from "@/lib/stage-data";
 import { money, shortDate, toSearchParams } from "@/lib/tours";
 
 export const metadata = { title: "Автобусные туры" };
+const busCities = uniqueLocations(busTours.map(({ city }) => city));
+const busCountries = uniqueLocations(busTours.map(({ country }) => country));
+const destinations = (route: string) => route.split(" → ").slice(1, -1);
+const busDestinations = uniqueLocations(busTours.flatMap(({ route }) => destinations(route)));
 
 export default async function BusResults({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = Object.fromEntries(toSearchParams(await searchParams));
-  const routes = busTours.filter((item) => (!q.city || q.city === item.city) && (!q.place || item.name.toLowerCase().includes(q.place.trim().toLowerCase())) &&
+  const place = locationSearchKey(q.place ?? "");
+  const routes = busTours.filter((item) => (!q.city || q.city === item.city) &&
+    (!place || [item.country, item.name, ...destinations(item.route)].some((value) => locationSearchKey(value).includes(place))) &&
     (!q.from || item.date >= q.from) && (!q.to || item.date <= q.to) && (!q.days || item.days <= Number(q.days)) && (!q.budget || item.price <= Number(q.budget)));
   const agency = typeof q.agency === "string" && /^[a-f0-9-]{36}$/.test(q.agency) ? q.agency : "";
 
   return <div className="container inner-page">
-    <a className="back-link" href={agency ? "/agents" : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
+    <a className="back-link" href={agency ? `/agents/cabinet?agency=${agency}` : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
     <h1>Автобусные туры</h1><p className="page-intro">Поездки из Беларуси с маршрутом и программой по дням.</p>
     <form className="panel search-form" method="get">
       {agency && <input type="hidden" name="agency" value={agency} />}
       <div className="search-fields">
-        <label>Отправление<select name="city" defaultValue={q.city ?? ""}><option value="">Любой город</option><option>Минск</option><option>Брест</option></select></label>
-        <label>Направление<input name="place" placeholder="Например, Гродно" defaultValue={q.place} /></label>
+        <label>Город отправления<select name="city" defaultValue={q.city ?? ""}><option value="">Любой город</option>{busCities.map((city) => <option key={city}>{city}</option>)}</select></label>
+        <LocationPicker name="place" label="Направление" placeholder="Город или страна" initialValue={q.place}
+          groups={[{ label: "Страны", items: busCountries }, { label: "Города", items: busDestinations, matchCountry: true }]} />
         <label>Дата с<input name="from" type="date" defaultValue={q.from} /></label>
         <label>Дата по<input name="to" type="date" defaultValue={q.to} /></label>
         <label>Цена до, BYN<input type="number" name="budget" min={1} max={10000} defaultValue={q.budget} /></label>

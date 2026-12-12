@@ -1,4 +1,5 @@
-import { cities, countries, type Criteria, formats } from "@/lib/tours";
+import { cities, type Criteria, formats } from "@/lib/tours";
+import { TourDestinationFields } from "./tour-destination-fields";
 
 export function SearchForm({ criteria, agency }: { criteria: Criteria; agency?: string }) {
   return (
@@ -11,9 +12,7 @@ export function SearchForm({ criteria, agency }: { criteria: Criteria; agency?: 
         <label>Город вылета<select name="city" defaultValue={criteria.city}>
           {cities.map((city) => <option key={city}>{city}</option>)}
         </select></label>
-        <label>Страна<select name="country" defaultValue={criteria.country}>
-          {countries.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
+        <TourDestinationFields key={`${criteria.country}:${criteria.destination}`} initial={{ country: criteria.country, destination: criteria.destination }} />
         <label>Вылет с<input name="from" type="date" defaultValue={criteria.from} required /></label>
         <label>Вылет по<input name="to" type="date" defaultValue={criteria.to} required /></label>
         <label>Ночей от<input name="minNights" type="number" min={0} max={30} defaultValue={criteria.minNights} required /></label>

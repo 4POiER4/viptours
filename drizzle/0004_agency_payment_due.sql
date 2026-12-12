@@ -1,0 +1,1 @@
+ALTER TABLE `stage_reservations` ADD `due_at` text;

@@ -1,0 +1,36 @@
+import { z } from "zod";
+import { isDate } from "./tours";
+
+export const contentSections = {
+  pages: "Тексты сайта",
+  excursions: "Экскурсии",
+  rates: "Отели и авиабилеты",
+  visas: "Визовый каталог",
+  translations: "Тарифы переводов",
+  promotions: "Промокоды",
+} as const;
+
+const price = z.number().int().min(1).max(100000);
+const date = z.string().refine(isDate);
+const title = z.string().trim().min(2).max(100);
+const catalogItem = z.object({ id: z.string().regex(/^[a-z0-9-]{2,60}$/), price });
+const services = ["tour", "bus", "excursion", "flight", "hotel", "visa", "translation"] as const;
+const uniqueIds = (items: { id: string }[]) => new Set(items.map(({ id }) => id)).size === items.length;
+
+export const catalogEdits = z.discriminatedUnion("section", [
+  z.object({ section: z.literal("pages"), banner: z.string().trim().max(180), about: z.string().trim().min(3).max(1500), contacts: z.string().trim().min(3).max(1000) }),
+  z.object({
+    section: z.literal("excursions"), excursionPrices: z.record(price),
+    excursionSeats: z.record(z.number().int().min(1).max(300)),
+    excursionDates: z.record(z.array(date).min(1).max(12)),
+    excursionTitles: z.record(z.string().trim().min(3).max(90)),
+  }),
+  z.object({ section: z.literal("rates"), hotelPrices: z.record(price), flightMarkup: z.union([z.literal(10), z.literal(15)]) }),
+  z.object({ section: z.literal("visas"), visaOptions: z.array(catalogItem.extend({ country: title, type: title })).min(1).max(250).refine(uniqueIds) }),
+  z.object({ section: z.literal("translations"), translationDocuments: z.array(catalogItem.extend({ name: title, unit: z.enum(["документ", "страница"]) })).min(1).max(100).refine(uniqueIds) }),
+  z.object({ section: z.literal("promotions"), promo: z.object({
+    code: z.string().trim().regex(/^[A-Z0-9-]{3,30}$/), active: z.boolean(), audience: z.enum(["all", "public", "agent"]),
+    agencyId: z.union([z.string().uuid(), z.literal("")]), mode: z.enum(["percent", "fixed"]), value: price,
+    minimum: z.number().int().min(0).max(100000), starts: date, ends: date, limit: z.number().int().min(1).max(10000), services: z.array(z.enum(services)).max(7),
+  }) }),
+]);

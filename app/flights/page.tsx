@@ -1,10 +1,11 @@
 import { Plane } from "lucide-react";
-import { FlightLocation } from "@/components/flight-location";
+import { LocationPicker } from "@/components/location-picker";
 import { cabinNames, defaultFlightSearch, flightQuotes, flightSearchParams, flightSearchQuery, timeNames, validFlightSearch } from "@/lib/flight-quotes";
-import { flightEstimate, flightEstimateId, flightEstimateMarkup, suggestedFlightCities } from "@/lib/flight-estimate";
-import { flightMarkup, visitScope } from "@/lib/stage-store";
+import { flightEstimate, flightEstimateId, suggestedFlightCities } from "@/lib/flight-estimate";
+import { flightMarkup } from "@/lib/stage-store";
 import { money, shortDate, toSearchParams } from "@/lib/tours";
 import { intercityFlightProgram, intercityProgramUrl, matchingFlightPrograms } from "@/lib/intercity-program";
+import { commonCountries, uniqueLocations } from "@/lib/locations";
 
 export const metadata = { title: "Авиабилеты" };
 export const dynamic = "force-dynamic";
@@ -21,22 +22,23 @@ export default async function FlightSearch({ searchParams }: { searchParams: Pro
   const valid = parsed.success && validFlightSearch(search);
   const snapshot = await intercityFlightProgram();
   const programs = valid ? matchingFlightPrograms(snapshot, search) : [];
-  const estimate = valid ? flightEstimate(search) : undefined;
-  const offers = valid && !programs.length ? flightQuotes(search, await flightMarkup(await visitScope())) : [];
-  const cities = [...new Set([...suggestedFlightCities, ...(snapshot?.programs ?? []).flatMap((program) => [program.from, program.to])])].sort((a, b) => a.localeCompare(b, "ru"));
-  const countries = [...new Set((snapshot?.programs ?? []).map(({ country }) => countryLabel(country)))].sort((a, b) => a.localeCompare(b, "ru"));
-  const cityGroup = { label: "Города", items: cities };
-  const destinationGroups = countries.length ? [{ label: "Страны", items: countries }, cityGroup] : [cityGroup];
+  const markup = await flightMarkup();
+  const estimate = valid ? flightEstimate(search, markup) : undefined;
+  const offers = valid && !programs.length ? flightQuotes(search, markup) : [];
+  const cities = uniqueLocations([...suggestedFlightCities, ...(snapshot?.programs ?? []).flatMap((program) => [program.from, program.to])]);
+  const countries = uniqueLocations([...commonCountries, ...(snapshot?.programs ?? []).map(({ country }) => countryLabel(country))]);
+  const cityGroup = { label: "Города", items: cities, matchCountry: true };
+  const destinationGroups = [{ label: "Страны", items: countries }, cityGroup];
   const queryString = flightSearchQuery(search, agency);
 
   return <div className="container inner-page">
-    <a className="back-link" href={agency ? `/agents?agency=${encodeURIComponent(agency)}` : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
+    <a className="back-link" href={agency ? `/agents/cabinet?agency=${encodeURIComponent(agency)}` : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
     <h1>Авиабилеты</h1><p className="page-intro">Введите маршрут, чтобы рассчитать бюджет перелёта. Менеджер подберёт рейс и подтвердит стоимость после заявки.</p>
     <form className="panel search-form" method="get">
       {agency && <input type="hidden" name="agency" value={agency} />}
       <div className="search-fields">
-        <FlightLocation name="from" label="Откуда" initialValue={query.get("from") ?? search.from} groups={[cityGroup]} />
-        <FlightLocation name="to" label="Куда" initialValue={query.get("to") ?? search.to} groups={destinationGroups} />
+        <LocationPicker name="from" label="Откуда" initialValue={query.get("from") ?? search.from} groups={[cityGroup]} placeholder="Город или код аэропорта" required maxLength={70} />
+        <LocationPicker name="to" label="Куда" initialValue={query.get("to") ?? search.to} groups={destinationGroups} placeholder="Город или страна" required maxLength={70} />
         <label>Дата вылета<input name="date" type="date" defaultValue={query.get("date") ?? search.date} required /></label>
         <label>Обратно, если нужно<input name="returnDate" type="date" defaultValue={query.get("returnDate") ?? search.returnDate} /></label>
         <label>Время вылета<select name="time" defaultValue={search.time}>{Object.entries(timeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
@@ -58,7 +60,7 @@ export default async function FlightSearch({ searchParams }: { searchParams: Pro
         <div>
           <p className="flight-estimate-price"><strong>{money(estimate.total)}</strong><span>за всех пассажиров</span></p>
           <p>{estimate.basis}</p>
-          <p>Расчётный бюджет со сбором {flightEstimateMarkup}%. Менеджер проверит рейсы, места и цену.</p>
+          <p>Расчётный бюджет со сбором {markup}%. Менеджер проверит рейсы, места и цену.</p>
           <a className="button button-primary" href={`/flights/${flightEstimateId}?${queryString}`}>Оставить заявку</a>
         </div>
       </article>
