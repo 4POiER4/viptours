@@ -16,6 +16,7 @@ export function POST(request: Request) {
     if (parsed.data.section === "promotions") {
       const { promo } = parsed.data;
       if (promo.ends < promo.starts || (promo.mode === "percent" && promo.value > 100)) throw new StageError("Проверьте срок действия и размер скидки.");
+      if (promo.agencyId && promo.audience === "public") throw new StageError("Для отдельного агентства выберите аудиторию «Турагенты».");
       update = { coupons: { [promo.code]: promo } };
     }
     const key = `catalog:${scope}`;

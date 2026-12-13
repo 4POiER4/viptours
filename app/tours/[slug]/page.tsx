@@ -17,6 +17,7 @@ export default async function TourPage({ params, searchParams }: { params: Promi
   const query = toSearchParams(await searchParams);
   const agencyId = query.get("agency");
   const agency = agencyId ? await activeAgency(await visitScope(), agencyId) : undefined;
+  if (agencyId && !agency) notFound();
   const { adults, children } = readCriteria(query);
   const price = totalPrice(tour, adults, children);
   const previous = query.has("format") || agency ? `/tours?${query}` : "/tours";
@@ -44,7 +45,7 @@ export default async function TourPage({ params, searchParams }: { params: Promi
             <ul>{tour.included.map((item) => <li key={item}><Check size={18} />{item}</li>)}</ul>
           </section>
         </article>
-        {agency ? <BookingForm kind="tour" offer={tour.slug} dates={[{ date: tour.departure }]} fares={[{ id: "", label: "Пакетный тур", price: tour.price }]} agencyId={agency.id} initialParticipants={adults + children} /> : <aside className="request-panel panel" aria-label="Заявка на выбранный тур">
+        {agency ? <BookingForm kind="tour" offer={tour.slug} dates={[{ date: tour.departure }]} fares={[{ id: "", label: "Пакетный тур", price: tour.price, childPrice: tour.childPrice }]} agencyId={agency.id} initialParticipants={adults + children} initialChildren={children} /> : <aside className="request-panel panel" aria-label="Заявка на выбранный тур">
           <p className="line-icon"><MapPin size={17} />Из г. {tour.city}</p>
           <p className="offer-price">{money(price)}</p>
           <p className="muted">За поездку · демонстрационная цена</p>

@@ -3,6 +3,7 @@ import { randomInt, randomUUID } from "node:crypto";
 
 const origin = new URL(process.argv[2] ?? "http://127.0.0.1:5187");
 assert(["localhost", "127.0.0.1"].includes(origin.hostname), "Use this script only with the local test database.");
+assert(process.env.VIPTOURS_DISPOSABLE_DB === "yes", "This test replaces catalog data. Run only on a fresh isolated database with VIPTOURS_DISPOSABLE_DB=yes.");
 let cookie = "";
 
 async function call(path, { data, form, auth = true, status = 200, method } = {}) {
@@ -225,7 +226,7 @@ await contains(agentOrder.statusPath,"Ожидает подтверждения"
 await call(agentOrder.statusPath,{auth:false,status:404});
 await call(agentOrder.statusPath,{auth:other.session,status:404});
 await change(agentOrder.statusPath,"supplier_price",session,403);
-await change(agentOrder.statusPath,"supplier_price",adminCookie);
+await change(agentOrder.statusPath,{action:"supplier_price",newPrice:1740},adminCookie);
 await contains(agentOrder.statusPath,"Нужно согласовать цену",session);
 await change(agentOrder.statusPath,"confirm_price",session);
 await change(agentOrder.statusPath,{action:"payment_due",dueAt:"2027-06-12"},adminCookie);
@@ -290,3 +291,76 @@ await call("/api/requests/quote",{data:{...promoQuote,agencyId:id},auth:session,
 await contains("/admin",code);
 await contains("/admin/content?section=visas","Визовый каталог");
 console.log("OK: shared content, hotel tariffs, scoped promotions, coupon limit and deactivation");
+
+await call("/admin/reports",{auth:false,status:307});
+await call("/api/agency",{data:{action:"commission",id,percent:8},auth:session,status:403});
+await call("/api/agency",{data:{action:"commission",id,percent:8}});
+const family = {...agencyPrice,children:1,participants:2,travelers:["Тест взрослый","Тест ребёнок"],acceptedPrice:2540};
+await call("/api/bookings",{data:{...family,idempotencyKey:randomUUID(),acceptedTotal:3240},auth:session,status:409});
+const familyOrder = await create("/api/bookings",family,session);
+await change(familyOrder.statusPath,{action:"supplier_price",newPrice:2500},adminCookie);
+await change(familyOrder.statusPath,"confirm_price",adminCookie,403);
+await change(familyOrder.statusPath,"confirm_price",session);
+await change(familyOrder.statusPath,"pay",adminCookie);
+await change(familyOrder.statusPath,"request_change",session,409);
+await call("/api/agency",{data:{action:"commission",id,percent:11}});
+await contains(`/agents/finance?agency=${id}`,"200 BYN",session);
+await contains(familyOrder.statusPath,"Агент согласовал цену",session);
+await contains("/admin/reports","200 BYN");
+const refused = await create("/api/bookings",agencyPrice,session);
+await change(refused.statusPath,"supplier_reject",adminCookie);
+await contains(refused.statusPath,"Поставщик отказал",session);
+await call(refused.statusPath+"/document",{auth:session,status:404});
+console.log("OK: family price, consent, reporting, frozen commission, supplier refusal");
+
+const mixed = {...excursion,date:"2027-06-19",participants:5,travelers:Array(5).fill("Тест"),acceptedPrice:400};
+const group = await create("/api/bookings",mixed);
+const finalSeat = {...excursion,date:mixed.date,acceptedPrice:80,agencyId:id,idempotencyKey:randomUUID()};
+const racing = await Promise.all([session,false].map(auth => fetch(new URL("/api/bookings",origin),{
+  method:"POST",headers:{"Content-Type":"application/json",...(auth?{Cookie:auth}:{})},
+  body:JSON.stringify(auth ? finalSeat : {...finalSeat,agencyId:undefined,idempotencyKey:randomUUID()})
+})));
+assert.deepEqual(racing.map(item=>item.status).sort(),[201,409]);
+const lastOrder = await racing.find(item=>item.status===201).json();
+await change(group.statusPath,"cancel");
+await change(lastOrder.statusPath,"cancel",session);
+await call("/api/bookings/quote",{data:{...excursion,date:"2020-06-14"},status:400});
+console.log("OK: one seat across public and agency users");
+
+const couponData = {...promo,code:"AIR"+randomInt(100000,999999),mode:"percent",value:10,services:["flight"],audience:"public",agencyId:""};
+const saveCode = promo => call("/api/admin/catalog",{data:{section:"promotions",promo}});
+await saveCode({...couponData,ends:"2000-02-02"});
+const airPromo = {...flightLead,promo:couponData.code};
+await call("/api/requests/quote",{data:airPromo,auth:false,status:400});
+await saveCode(couponData);
+await call("/api/requests/quote",{data:{...airPromo,agencyId:id},auth:session,status:400});
+assert.equal((await (await call("/api/requests/quote",{data:airPromo,auth:false})).json()).total,310.5);
+const tracked = {...airPromo,acceptedTotal:310.5,idempotencyKey:randomUUID(),source:"chat",campaign:"test-summer",dialog:"Подбор рейса"};
+await call("/api/requests",{data:{...tracked,acceptedTotal:340},auth:false,status:409});
+await call("/api/requests",{data:tracked,auth:false,status:201});
+await call("/api/requests",{data:tracked,auth:false,status:200});
+await call("/api/requests/quote",{data:airPromo,auth:false,status:409});
+await contains("/admin/reports","test-summer");
+await contains("/admin","Подбор рейса");
+const privateCode = "PRIVATE"+randomInt(100000,999999);
+await saveCode({...promo,code:privateCode});
+for(const path of ["/","/visas","/translations","/custom-travel","/contacts/feedback","/promotions"]) {
+  assert(!(await (await call(path,{auth:false})).text()).includes(privateCode),path+" should not disclose private codes");
+}
+const translationLead = await create("/api/requests",{...application,...trans,agencyId:id,acceptedTotal:219},session);
+await contains(translationLead.statusPath,"Спасибо за заявку!",session);
+await contains(`/agents/orders?agency=${id}&service=translation`,translationLead.reference,session);
+await call(translationLead.statusPath,{auth:false,status:404});
+console.log("OK: expired and private coupons, discounted flight lead, duplicates, chat attribution, agency translations");
+
+const unique = randomUUID();
+const edited = {slug:unique,name:"Обзорная экскурсия",country:"Беларусь",destinations:["Лида"],route:"Лидский замок",program:"Прогулка по замку",place:"Вход в замок",language:"Русский",time:"12:00",dates:["2027-06-15"],price:85,seats:2,photo:"/images/castles.webp"};
+await call("/api/admin/catalog",{data:{section:"excursions",excursionList:[edited],excursionTitles:{},excursionDates:{},excursionPrices:{},excursionSeats:{}}});
+await contains("/excursions",edited.name,false);
+await contains("/excursions/"+unique,edited.program,false);
+const added = await create("/api/bookings",{...excursion,offer:unique,date:edited.dates[0],acceptedPrice:85});
+await contains(added.statusPath,edited.name,false);
+await call("/api/admin/catalog",{data:{section:"reviews",reviews:[{id:randomUUID(),author:"Тестовый автор",message:"Тестовая публикация"}]}});
+await contains("/reviews","Тестовая публикация",false);
+await contains("/","Тестовая публикация",false);
+console.log("OK: published excursions, new inventory, reviews");

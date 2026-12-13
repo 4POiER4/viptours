@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { contentSections } from "@/lib/catalog-editor";
-import { activeCouponList, catalogDocuments, catalogVisas, excursions, serviceLabels, testCoupon, type CatalogSettings, type Coupon, type TranslationDocument } from "@/lib/stage-data";
+import { activeCouponList, catalogDocuments, catalogVisas, catalogExcursions, excursionPhotos, serviceLabels, testCoupon, type CatalogSettings, type Coupon, type TranslationDocument } from "@/lib/stage-data";
 import { hotels } from "@/lib/hotels";
 import { postStage } from "./checkout-tools";
 
@@ -27,15 +27,25 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
   const [busy, setBusy] = useState(false);
   const [coupons, setCoupons] = useState(() => activeCouponList(catalog));
   const [selected, setSelected] = useState(testCoupon.code);
+  const [reviews,setReviews] = useState(catalog.reviews ?? []);
+  const [excursions,setExcursions] = useState(() => catalogExcursions(catalog));
   const [visas, setVisas] = useState(() => catalogVisas(catalog));
   const [documents, setDocuments] = useState(() => catalogDocuments(catalog));
   const promo = coupons[selected] ?? { ...testCoupon, code: "", active: false };
 
   function fields(form: FormData) {
     switch (section) {
-      case "pages": return { banner: text(form, "banner"), about: text(form, "about"), contacts: text(form, "contacts") };
+      case "reviews": return { reviews:reviews.map(({id}) => ({id, author:text(form,id+"-author"),message:text(form,id+"-message")})) };
+      case "pages": return { chatDelay:price(form,"chatDelay"), banner: text(form, "banner"), about: text(form, "about"), contacts: text(form, "contacts") };
       case "rates": return { flightMarkup: price(form, "flightMarkup"), hotelPrices: Object.fromEntries(hotels.map(({ slug }) => [slug, price(form, slug)])) };
       case "excursions": return {
+        excursionList: excursions.map(({slug}) => {
+          const field = (name:string) => text(form,slug+"-"+name);
+          return { slug, name:field("title"), program:field("program"), country:field("country"), route:field("route"),
+            destinations:field("destinations").split(",").map(city => city.trim()).filter(Boolean), photo:field("photo"),
+            language:field("language"),time:field("time"),place:field("place"),price:Number(field("price")),seats:Number(field("seats")),
+            dates:[...new Set(form.getAll(slug+"-dates").map(String))].sort() };
+        }),
         excursionPrices: Object.fromEntries(excursions.map(({ slug }) => [slug, price(form, `${slug}-price`)])),
         excursionSeats: Object.fromEntries(excursions.map(({ slug }) => [slug, price(form, `${slug}-seats`)])),
         excursionTitles: Object.fromEntries(excursions.map(({ slug }) => [slug, text(form, `${slug}-title`)])),
@@ -70,6 +80,7 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
   return <form className="panel stage-form" onSubmit={save}>
     <h2>{contentSections[section]}</h2>
     {section === "pages" && <>
+      <label>Задержка приветствия помощника, сек. (0 — отключить)<input type="number" min={0} max={300} name="chatDelay" defaultValue={catalog.chatDelay ?? 18} required /></label>
       <label>Баннер на главной<input name="banner" defaultValue={catalog.banner} maxLength={180} /></label>
       <label>О компании<textarea name="about" defaultValue={catalog.about} maxLength={1500} rows={5} required /></label>
       <label>Контакты<textarea name="contacts" defaultValue={catalog.contacts} maxLength={1000} rows={5} required /></label>
@@ -79,13 +90,38 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
       <label>Сервисный сбор для авиабилетов<select name="flightMarkup" defaultValue={catalog.flightMarkup ?? 15}><option value="10">10%</option><option value="15">15%</option></select></label>
       <div className="two-fields">{hotels.map((hotel) => <label key={hotel.slug}>{hotel.name} · BYN за ночь<input type="number" name={hotel.slug} min={1} max={100000} defaultValue={catalog.hotelPrices?.[hotel.slug] ?? hotel.price} required /></label>)}</div>
     </>}
+    {section === "reviews" && <>
+      <p>Публикуйте отзывы с разрешения автора. Первые три появятся на главной.</p>
+      {reviews.map(item => <fieldset className="catalog-item" key={item.id}>
+        <label>Автор<input name={item.id+"-author"} defaultValue={item.author} minLength={2} maxLength={100} required /></label>
+        <label>Отзыв<textarea name={item.id+"-message"} defaultValue={item.message} minLength={5} maxLength={700} rows={4} required /></label>
+        <button type="button" className="text-link" onClick={()=>setReviews(reviews.filter(row => row.id !== item.id))}>Убрать отзыв</button>
+      </fieldset>)}
+      <button className="button button-outline" disabled={reviews.length >= 60} type="button" onClick={()=>setReviews([...reviews,{id:crypto.randomUUID(),author:"",message:""}])}>Добавить отзыв</button>
+    </>}
     {section === "excursions" && excursions.map((item) => <fieldset className="catalog-item" key={item.slug}>
-      <legend>{item.name}</legend>
-      <label>Название<input name={`${item.slug}-title`} defaultValue={catalog.excursionTitles?.[item.slug] ?? item.name} maxLength={90} required /></label>
-      <div className="two-fields"><label>Цена, BYN<input type="number" name={`${item.slug}-price`} min={1} max={100000} defaultValue={catalog.excursionPrices[item.slug] ?? item.price} required /></label>
-        <label>Мест на дату<input type="number" name={`${item.slug}-seats`} min={1} max={300} defaultValue={catalog.excursionSeats[item.slug] ?? item.seats} required /></label></div>
-      <ScheduleFields slug={item.slug} dates={catalog.excursionDates[item.slug] ?? item.dates} />
+      <legend>{item.name || "Новая экскурсия"}</legend>
+      <div className="two-fields">
+        <label>Страна<input name={item.slug+"-country"} defaultValue={item.country} required maxLength={100} /></label>
+        <label>Города через запятую<input name={item.slug+"-destinations"} defaultValue={item.destinations.join(", ")} required /></label>
+      </div>
+      <label>Маршрут<input name={item.slug+"-route"} defaultValue={item.route} maxLength={250} required /></label>
+      <label>Программа<textarea name={item.slug+"-program"} defaultValue={item.program} minLength={5} maxLength={1500} rows={4} required /></label>
+      <label>Место встречи<input name={item.slug+"-place"} defaultValue={item.place} maxLength={200} required /></label>
+      <div className="two-fields">
+        <label>Язык<input name={item.slug+"-language"} defaultValue={item.language} maxLength={100} required /></label>
+        <label>Начало и длительность<input name={item.slug+"-time"} defaultValue={item.time} maxLength={100} required /></label>
+      </div>
+      <label>Фото<select name={item.slug+"-photo"} defaultValue={item.photo}>{Object.entries(excursionPhotos).map(([path,label]) => <option key={path} value={path}>{label}</option>)}</select></label>
+      <label>Название<input name={`${item.slug}-title`} defaultValue={item.name} maxLength={90} required /></label>
+      <div className="two-fields"><label>Цена, BYN<input type="number" name={`${item.slug}-price`} min={1} max={100000} defaultValue={item.price} required /></label>
+        <label>Мест на дату<input type="number" name={`${item.slug}-seats`} min={1} max={300} defaultValue={item.seats} required /></label></div>
+      <ScheduleFields slug={item.slug} dates={item.dates} />
+      <button type="button" className="text-link" onClick={()=>setExcursions(excursions.filter(row => row.slug !== item.slug))}>Убрать из каталога</button>
     </fieldset>)}
+    {section === "excursions" && <button className="button button-outline" disabled={excursions.length >= 40} type="button" onClick={() => setExcursions([...excursions,{
+      slug:crypto.randomUUID(), name:"",country:"Беларусь",destinations:[],photo:"/images/minsk.webp",program:"",route:"",time:"",language:"Русский",place:"",dates:[""],price:50,seats:10,
+    }])}>Добавить экскурсию</button>}
     {section === "visas" && <>
       {visas.map(({ id, country, type, price: amount }) => <fieldset className="catalog-item" key={id}>
         <div className="two-fields"><label>Страна<input name={`${id}-country`} defaultValue={country} required maxLength={100} /></label>

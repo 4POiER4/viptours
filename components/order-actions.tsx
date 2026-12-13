@@ -32,3 +32,19 @@ export function OrderPaymentDate({ token, dueAt }: { token: string; dueAt: strin
     {error && <p className="form-error" role="alert">{error}</p>}
   </form>;
 }
+
+export function SupplierPrice({token}: {token:string}) {
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  return <form className="order-actions" onSubmit={async (event) => {
+    event.preventDefault();
+    const newPrice = Number(new FormData(event.currentTarget).get("price"));
+    setBusy(true);
+    try { await postStage(`/api/bookings/${token}`, { action:"supplier_price", newPrice }); window.location.reload(); }
+    catch (problem) { setError(problem instanceof Error ? problem.message : "Не удалось изменить цену."); setBusy(false); }
+  }}>
+    <label>Новый итог со скидкой, BYN<input type="number" name="price" required min={1} max={10000000} /></label>
+    <button className="button button-outline" disabled={busy}>Согласовать с агентом</button>
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </form>;
+}

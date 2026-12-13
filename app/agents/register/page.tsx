@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- The Docker preview uses full-page navigation. */
 import { env } from "cloudflare:workers";
 import { AgencyRegistration } from "@/components/agency-controls";
 

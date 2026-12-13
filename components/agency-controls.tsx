@@ -125,5 +125,32 @@ export function CopySelectionLink() {
   return <div className="order-actions"><button className="button button-outline" type="button" onClick={async () => {
     try { await navigator.clipboard.writeText(location.href); setNotice("Ссылка скопирована."); }
     catch { setNotice("Скопируйте адрес из строки браузера."); }
-  }}>Скопировать ссылку</button><span role="status">{notice}</span></div>;
+  }}>Скопировать ссылку</button>
+    <button className="button button-soft" type="button" onClick={async () => {
+      if (!navigator.share) {
+        location.href = `mailto:?subject=${encodeURIComponent("Подборка VIP TOURS")}&body=${encodeURIComponent(location.href)}`;
+        return;
+      }
+      try { await navigator.share({ title:"Подборка VIP TOURS",url:location.href }); }
+      catch (error) { if (!(error instanceof Error && error.name === "AbortError")) setNotice("Скопируйте ссылку и отправьте клиенту."); }
+    }}>Поделиться подборкой</button><span role="status">{notice}</span></div>;
+}
+
+export function CommissionForm({id,percent}:{id:string;percent:number}) {
+  const [notice,setNotice] = useState("");
+  const [busy,setBusy] = useState(false);
+  return <form className="order-actions" onSubmit={async event => {
+    event.preventDefault();
+    setBusy(true);
+    const value = Number(new FormData(event.currentTarget).get("percent"));
+    try {
+      await postStage("/api/agency",{action:"commission",id,percent:value});
+      setNotice(`Сохранено · ${value}% для новых броней`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Ошибка сохранения"); }
+    finally { setBusy(false); }
+  }}>
+    <label>Комиссия, %<input type="number" min={0} max={100} name="percent" defaultValue={percent} required /></label>
+    <button className="button button-outline" disabled={busy}>Сохранить</button>
+    <small role="status">{notice}</small>
+  </form>;
 }

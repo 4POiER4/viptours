@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   async redirects() {
     const addresses = {
-      "/selectionru": "/tours", "/lastru": "/promotions", "/pereletru": "/flights", "/individuallyru": "/custom-travel",
+      "/countriesru": "/tours", "/selectionru": "/tours", "/lastru": "/promotions", "/pereletru": "/flights", "/individuallyru": "/custom-travel",
       "/belru": "/excursions", "/aboutru": "/about", "/contactsru": "/contacts", "/messageru": "/contacts/feedback",
       "/politicsru": "/privacy", "/consentru": "/consent", "/visasru": "/visas", "/ssylkacontact": "/contacts",
     };

@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, request } from "node:http";
+import { dailyBackup } from "./backup.mjs";
 import { adminAccess } from "./access.mjs";
 
 const wrangler = ["--import", "./scripts/sites-env.mjs", "./node_modules/wrangler/bin/wrangler.js"];
@@ -7,12 +8,14 @@ const local = ["--local", "--config", "dist/server/wrangler.json", "--persist-to
 const upstream = new URL("http://127.0.0.1:8790");
 const admin = adminAccess({ create: true });
 
+// Take a consistent snapshot before upgrading an existing local database.
+await dailyBackup();
 const migration = spawnSync(process.execPath, [...wrangler, "d1", "migrations", "apply", "DB", ...local], { stdio: "inherit" });
 if (migration.error) throw migration.error;
 if (migration.status !== 0) process.exit(migration.status ?? 1);
 
 const worker = spawn(process.execPath, [...wrangler, "dev", ...local, "--ip", upstream.hostname,
-  "--port", upstream.port, "--inspector-port", "0"], { stdio: "inherit", env: {
+  "--port", upstream.port, "--log-level", "warn", "--inspector-port", "0"], { stdio: "inherit", env: {
     ...process.env,
     CLOUDFLARE_INCLUDE_PROCESS_ENV: "true",
     VIPTOURS_LOCAL_PREVIEW: "1",
@@ -37,6 +40,10 @@ function proxy(req, res, url) {
       return;
     }
     const responseHeaders = Object.fromEntries(Object.entries(reply.headers).filter(([key]) => !hopByHop.has(key)));
+    if (/^\/(admin|agents|orders|request-status|selections|api)(\/|$)/.test(url.pathname)) {
+      responseHeaders["cache-control"] = "private, no-store";
+      responseHeaders["referrer-policy"] = "no-referrer";
+    }
     if (responseHeaders.location?.startsWith(upstream.origin + "/")) {
       responseHeaders.location = responseHeaders.location.slice(upstream.origin.length);
     }
@@ -75,6 +82,11 @@ const server = createServer(async (req, res) => {
     else res.writeHead(400).end();
   }
 });
+
+const backupTimer = setInterval(() => {
+  dailyBackup().catch(error => console.error("VIP TOURS · ошибка резервного копирования",error.message));
+}, 60 * 60 * 1000);
+backupTimer.unref();
 
 server.listen(8080, "0.0.0.0", () => console.log("VIP TOURS · контейнер слушает порт 8080"));
 worker.on("error", (error) => { console.error(error.message); process.exit(1); });

@@ -1,17 +1,16 @@
 import { CalendarDays, MapPin } from "lucide-react";
 import { LocationPicker } from "@/components/location-picker";
 import { locationSearchKey, uniqueLocations } from "@/lib/locations";
-import { excursions } from "@/lib/stage-data";
+import { catalogExcursions } from "@/lib/stage-data";
 import { readCatalog } from "@/lib/stage-store";
 import { money } from "@/lib/tours";
 
-const excursionLocations = [
-  { label: "Страны", items: uniqueLocations(excursions.map(({ country }) => country)) },
-  { label: "Города", items: uniqueLocations(excursions.flatMap(({ destinations }) => destinations)), matchCountry: true },
-];
-
 export default async function Excursions({ searchParams }: { searchParams: Promise<{ agency?: string; place?: string }> }) {
-  const catalog = await readCatalog();
+  const excursions = catalogExcursions(await readCatalog());
+  const excursionLocations = [
+    { label: "Страны", items: uniqueLocations(excursions.map(({ country }) => country)) },
+    { label: "Города", items: uniqueLocations(excursions.flatMap(({ destinations }) => destinations)), matchCountry: true },
+  ];
   const { agency, place: rawPlace } = await searchParams;
   const agencyId = typeof agency === "string" && /^[a-f0-9-]{36}$/.test(agency) ? agency : "";
   const agentQuery = agencyId ? `?agency=${agencyId}` : "";
@@ -28,8 +27,8 @@ export default async function Excursions({ searchParams }: { searchParams: Promi
     </form>
     {matches.length ? <div className="tour-grid result-section">{matches.map((item) => <article className="tour-card" key={item.slug}>
       <div className="tour-image"><img src={item.photo} alt={item.route} width={480} height={240} /><span>{item.language}</span></div>
-      <div className="tour-body"><p className="line-icon"><MapPin size={16} />{item.route}</p><h3>{catalog.excursionTitles?.[item.slug] ?? item.name}</h3><p className="line-icon"><CalendarDays size={16} />{item.time}</p>
-        <div className="tour-bottom"><strong>{money(catalog.excursionPrices[item.slug] ?? item.price)}</strong><a className="button button-soft" href={`/excursions/${item.slug}${agentQuery}`}>Выбрать дату</a></div>
+      <div className="tour-body"><p className="line-icon"><MapPin size={16} />{item.route}</p><h3>{item.name}</h3><p className="line-icon"><CalendarDays size={16} />{item.time}</p>
+        <div className="tour-bottom"><strong>{money(item.price)}</strong><a className="button button-soft" href={`/excursions/${item.slug}${agentQuery}`}>Выбрать дату</a></div>
       </div>
     </article>)}</div> : <div className="panel empty-state"><h2>По этому направлению экскурсий пока нет</h2><p>Выберите другой город или страну в списке.</p></div>}
   </div>;

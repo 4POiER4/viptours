@@ -2,8 +2,8 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
-import { busTours, catalogVisas, languages, translationQuote, type CatalogSettings } from "./stage-data";
-import { fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
+import { busTours, minskDate, catalogVisas, languages, translationQuote, type CatalogSettings } from "./stage-data";
+import { checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
 import { getTour, isDate, shortDate, totalPrice } from "./tours";
 import { hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchSchema, hotels, matchesHotel, validHotelSearch } from "./hotels";
 import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
@@ -11,6 +11,8 @@ import { flightEstimate, flightEstimateId } from "./flight-estimate";
 import { intercityFlightProgram, matchingFlightPrograms, programOfferPrefix } from "./intercity-program";
 
 const baseInput = {
+  source: z.enum(["site","chat"]).default("site"), campaign: z.string().trim().max(160).default(""),
+  dialog: z.string().trim().max(1500).default(""),
   idempotencyKey: z.string().uuid(), name: z.string().trim().min(2).max(70),
   contact: z.string().trim().max(120), consent: z.literal(true), agencyId: z.string().uuid().optional(),
 };
@@ -113,7 +115,8 @@ export async function applicationPrice(raw: unknown) {
   const agency = await requestedAgency(scope, agentId);
   const catalog = await readCatalog();
   const offer = await offerDetails(result.data, catalog);
-  const coupon = promoQuote(catalog, result.data.service === "flight" ? "" : result.data.promo, result.data.service, offer.price, agency?.id);
+  if (offer.date && offer.date < minskDate()) throw new StageError("Дата поездки уже прошла. Выберите новую дату.");
+  const coupon = promoQuote(catalog, result.data.promo, result.data.service, offer.price, agency?.id);
   return { data: result.data, scope, agencyId: agency?.id ?? null, offer, coupon };
 }
 
@@ -143,14 +146,16 @@ export async function createApplication(raw: unknown) {
   if (prior) return prior;
 
   const { offer, coupon } = await applicationPrice(raw);
+  checkTotal(raw, coupon.total);
   const reference = makeReference("VT");
   const token = idToken();
   const insertion = await db.run(sql`INSERT INTO tour_requests
     (reference, status_token, idempotency_key, fingerprint, tour_slug, tour_name, destination, departure,
-      nights, adults, children, total_byn, name, contact, created_at, service, details, scope, agency_id, promo, discount)
+      nights, adults, children, total_byn, name, contact, created_at, service, details, scope, agency_id, promo, discount, source, campaign, dialog)
     SELECT ${reference}, ${token}, ${idempotencyKey}, ${key}, ${offer.slug}, ${offer.name}, ${offer.destination}, ${offer.date},
       ${offer.nights}, ${offer.adults}, ${offer.children}, ${coupon.total}, ${name}, ${contact}, ${new Date().toISOString()},
-      ${selection.data.service}, ${offer.details}, ${scope}, ${agency?.id ?? null}, ${coupon.code || null}, ${coupon.discount}
+      ${selection.data.service}, ${offer.details}, ${scope}, ${agency?.id ?? null}, ${coupon.code || null}, ${coupon.discount},
+      ${agency ? "agency" : base.data.source}, ${base.data.campaign}, ${base.data.source === "chat" ? base.data.dialog : ""}
     WHERE ${promoCapacity(coupon.code, coupon.limit)} ON CONFLICT(idempotency_key) DO NOTHING`);
   if (insertion.meta.changes) return { reference, statusPath: `/request-status/${token}`, created: true };
   const repeated = await existing();

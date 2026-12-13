@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- The Docker preview uses full-page navigation. */
 import { eq } from "drizzle-orm";
 import { CatalogEditor } from "@/components/catalog-editor";
 import { getDb } from "@/db";

@@ -36,7 +36,7 @@ export function ServiceApplication({ service, catalog, agencyId }: {
       adults: Number(form.get("adults")), children: Number(form.get("children")), budget: Number(form.get("budget")), notes: value(form, "notes"),
     };
     if (service === "feedback") data = { service, message: value(form, "message") };
-    void submit({ ...data, promo: applied?.selection === quoteKey ? applied.code : "", name: value(form, "name"), contact: value(form, "contact"), consent: form.has("consent") });
+    void submit({ ...data, promo: applied?.selection === quoteKey ? applied.code : "", name: value(form, "name"), contact: value(form, "contact"), acceptedTotal: form.has("acceptedTotal") ? Number(form.get("acceptedTotal")) : service === "visa" ? visaPrice : service === "translation" ? rows.reduce((sum, row) => sum + row.total, 0) : undefined, consent: form.has("consent") });
   }
 
   return <form className="panel stage-form" onSubmit={send}>

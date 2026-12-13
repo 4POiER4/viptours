@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/tours";
 
 export async function postStage(path: string, input: object) {
@@ -24,9 +24,25 @@ export function useStageSubmission(endpoint: string) {
     setBusy(true);
     setError("");
     try {
-      const { statusPath, path } = await postStage(endpoint, { ...data, idempotencyKey: attempt.current.key });
+      const tracking:Record<string,string> = {};
+      if (endpoint === "/api/requests" || endpoint === "/api/bookings") {
+        try {
+          tracking.campaign = sessionStorage.getItem("vip-campaign") || "";
+          if (sessionStorage.getItem("vip-chat-target")) {
+            tracking.source = "chat";
+            tracking.dialog = sessionStorage.getItem("vip-dialog") || "";
+          }
+        } catch { /* Tracking is optional. */ }
+      }
+      const { statusPath, path } = await postStage(endpoint, { ...data, ...tracking, idempotencyKey: attempt.current.key });
+      if (tracking.source === "chat") {
+        try { sessionStorage.removeItem("vip-chat-target"); sessionStorage.removeItem("vip-dialog"); } catch { /* Optional. */ }
+      }
       const next = statusPath ?? path;
       if (!next || !/^\/(request-status|orders|agents|selections)(\/[-a-zA-Z0-9]+)?$/.test(next)) throw new Error("Стенд вернул неверную ссылку.");
+      if (next.startsWith("/request-status/") && "service" in data && (data.service === "visa" || data.service === "translation")) {
+        try { sessionStorage.setItem("vip-thanks",next); } catch { /* The status page also confirms submission. */ }
+      }
       window.location.assign(next);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Стенд не сохранил данные.");
@@ -53,6 +69,11 @@ export function PromoField({ path, data, update }: { path: string; data: object;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const details = JSON.stringify(data);
+  const input = useRef<HTMLInputElement>(null);
+  const current = applied?.fingerprint === details ? applied : null;
+  useEffect(() => {
+    input.current?.setCustomValidity(code.trim() && !current ? "Примените промокод или очистите поле." : "");
+  }, [code, current]);
 
   async function apply() {
     setBusy(true);
@@ -69,11 +90,11 @@ export function PromoField({ path, data, update }: { path: string; data: object;
     } finally { setBusy(false); }
   }
 
-  const current = applied?.fingerprint === details ? applied : null;
   return <div className="promo-field">
-    <div><label>Промокод<input value={code} maxLength={30} onChange={(event) => { setCode(event.target.value); setApplied(null); setError(""); update(""); }} /></label>
+    <div><label>Промокод<input ref={input} readOnly={busy} value={code} maxLength={30} onChange={(event) => { setCode(event.target.value); setApplied(null); setError(""); update(""); }} /></label>
     <button className="button button-outline" type="button" disabled={!code.trim() || busy} onClick={apply}>Применить</button></div>
     {error && <p className="form-error" role="alert">{error}</p>}
+    {current && <input type="hidden" name="acceptedTotal" value={current.total} />}
     {current && <p role="status">Цена {money(current.price)} · скидка {money(current.discount)} · итог <strong>{money(current.total)}</strong></p>}
     {applied && !current && <p>Параметры изменились. Примените промокод заново.</p>}
   </div>;

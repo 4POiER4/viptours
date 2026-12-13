@@ -17,9 +17,9 @@ export default async function ToursPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="container inner-page">
-      <a className="back-link" href={agency ? "/agents" : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
+      <a className="back-link" href={agency ? `/agents/cabinet?agency=${encodeURIComponent(agency)}` : "/"}>{agency ? "Кабинет агентства" : "Главная"}</a>
       <h1>{editing ? "Поиск туров" : "По вашим параметрам"}</h1>
-      <p className="page-intro">Выберите предложение и оставьте тестовую заявку на конкретный тур.</p>
+      <p className="page-intro">{agency ? "Выберите предложение, проверьте цену и оформите тестовую бронь." : "Выберите предложение и оставьте тестовую заявку на конкретный тур."}</p>
       {!editing && <div className="search-summary">
         <span><MapPin size={17} />{criteria.city} · {criteria.destination ? `${criteria.destination}, ${country}` : country}</span>
         {validDates && <span><CalendarDays size={17} />{shortDate(criteria.from)} — {shortDate(criteria.to)}</span>}

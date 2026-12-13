@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { flights } from "./stage-data";
+import { flights, minskDate } from "./stage-data";
 import { isDate, shortDate } from "./tours";
 
 export const cabinNames = { economy: "Эконом", business: "Бизнес" };
@@ -40,7 +40,7 @@ const sampleFlights = [
 
 export function validFlightSearch(search: FlightSearch) {
   return search.from.toLowerCase() !== search.to.toLowerCase()
-    && search.date >= new Date().toISOString().slice(0, 10)
+    && search.date >= minskDate()
     && (!search.returnDate || search.returnDate >= search.date);
 }
 

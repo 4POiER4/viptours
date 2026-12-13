@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- The Docker preview uses full-page navigation. */
 import { notFound } from "next/navigation";
 import { AcceptAgencyInvitation } from "@/components/agency-controls";
 

@@ -1,6 +1,6 @@
 const menuLinks = [
   ["Туры", "/tours"], ["Автобусные туры", "/bus-tours"], ["Авиабилеты", "/flights"], ["Отели", "/hotels"],
-  ["Экскурсии", "/excursions"], ["Визы", "/visas"], ["Переводы", "/translations"],
+  ["Экскурсии", "/excursions"], ["Индивидуальные туры", "/custom-travel"], ["Визы", "/visas"], ["Переводы", "/translations"], ["О компании", "/about"], ["Контакты", "/contacts"],
 ];
 
 function Brand() {

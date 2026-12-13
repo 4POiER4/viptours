@@ -1,6 +1,7 @@
+import { notFound } from "next/navigation";
 import { ServiceApplication } from "@/components/service-application";
 import { activeAgency, readCatalog, visitScope } from "@/lib/stage-store";
-import { catalogVisas } from "@/lib/stage-data";
+import { baseCatalog, catalogDocuments, catalogVisas } from "@/lib/stage-data";
 import { money } from "@/lib/tours";
 
 const pages = {
@@ -14,9 +15,10 @@ export async function ServicePage({ service, agency }: { service: keyof typeof p
   const scope = await visitScope();
   const catalog = await readCatalog();
   const selectedAgency = agency ? await activeAgency(scope, agency) : undefined;
+  if (agency && !selectedAgency) notFound();
   const content = pages[service];
   return <div className="container inner-page">
-    <a className="back-link" href={selectedAgency ? "/agents" : "/"}>{selectedAgency ? "Кабинет агентства" : "Главная"}</a>
+    <a className="back-link" href={selectedAgency ? `/agents/cabinet?agency=${selectedAgency.id}` : "/"}>{selectedAgency ? "Кабинет агентства" : "Главная"}</a>
     <h1>{content.title}</h1><p className="page-intro">{content.subtitle}</p>
     <div className="service-layout">
       {service === "visa" ? <section className="panel service-copy">
@@ -30,7 +32,7 @@ export async function ServicePage({ service, agency }: { service: keyof typeof p
           <h2>Как оформляется поездка</h2><p>Укажите направление, состав группы и удобный период. Менеджер свяжется с вами для уточнения программы.</p>
         </> : service === "translation" ? <><h2>Что входит в расчёт</h2><p>Цена зависит от вида документа, количества, срока и заверения. Итог по каждой позиции появится в форме.</p></> : <><h2>Проверка на стенде</h2><p>Укажите тестовый контакт. Сохраните номер обращения после отправки.</p></>}
       </section>}
-      <ServiceApplication service={service} catalog={catalog} agencyId={selectedAgency?.id} />
+      <ServiceApplication service={service} catalog={{ ...baseCatalog, visaOptions: catalogVisas(catalog), translationDocuments: catalogDocuments(catalog) }} agencyId={selectedAgency?.id} />
     </div>
   </div>;
 }

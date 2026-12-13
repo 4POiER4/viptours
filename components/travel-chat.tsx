@@ -4,7 +4,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { MessageCircle, X } from "lucide-react";
-import { busTours } from "@/lib/stage-data";
+import { busTours, minskDate } from "@/lib/stage-data";
 import { countries, defaultCriteria, findTours, money, queryString, shortDate, totalPrice, type Criteria } from "@/lib/tours";
 
 const services = [
@@ -12,22 +12,28 @@ const services = [
   ["Визы", "/visas"], ["Переводы", "/translations"], ["Индивидуальный тур", "/custom-travel"],
 ];
 
-export function TravelChat() {
+export function TravelChat({delay}:{delay:number}) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [greeting, setGreeting] = useState(false);
   const [mode, setMode] = useState<"tour" | "bus" | "">("");
-  const [matches, setMatches] = useState<{name:string;date:string;price:number;path:string}[] | null>(null);
-  const publicPage = !/^\/(agents|admin|orders|request-status)(\/|$)/.test(path ?? "");
+  const [matches, setMatches] = useState<{name:string;date:string;price:number;path:string;photo:string;hotel?:string}[] | null>(null);
+  const publicPage = !/^\/(agents\/|admin|orders|request-status)/.test(path ?? "");
 
   useEffect(() => {
-    if (!publicPage || open) return;
+    const params = new URLSearchParams(location.search);
+    const campaign = ["utm_source","utm_medium","utm_campaign"].map(key => params.get(key)).filter(Boolean).join(" / ").slice(0,160);
+    try { if (campaign) sessionStorage.setItem("vip-campaign",campaign); } catch { /* Optional attribution. */ }
+  },[path]);
+
+  useEffect(() => {
+    if (!publicPage || open || !delay) return;
     let seen = false;
     try { seen = sessionStorage.getItem("viptours-chat-greeted") === "yes"; } catch { /* Optional local preference. */ }
     if (seen) return;
-    const timer = setTimeout(() => setGreeting(true), 18000);
+    const timer = setTimeout(() => setGreeting(true), delay * 1000);
     return () => clearTimeout(timer);
-  }, [open, publicPage]);
+  }, [open, publicPage, delay]);
 
   if (!publicPage) return null;
 
@@ -35,6 +41,18 @@ export function TravelChat() {
     setOpen(false);
     setGreeting(false);
     try { sessionStorage.setItem("viptours-chat-greeted", "yes"); } catch { /* Optional local preference. */ }
+  }
+
+  function remember(line:string, selected = false) {
+    try {
+      const prev = sessionStorage.getItem("vip-dialog") ?? "";
+      sessionStorage.setItem("vip-dialog",(prev+"\n"+line).trim().slice(-1500));
+      if (selected) sessionStorage.setItem("vip-chat-target","yes");
+    } catch { /* Chat remains available without storage. */ }
+  }
+  function follow(label:string) {
+    remember(label,true);
+    dismiss();
   }
 
   function search(event: FormEvent<HTMLFormElement>) {
@@ -46,12 +64,15 @@ export function TravelChat() {
     const to = String(form.get("to"));
     const adults = Number(form.get("adults"));
     const budget = Number(form.get("budget"));
+    const place = String(form.get("place") ?? "");
+    const when = mode === "tour" ? countries.find(item => item.value === country)?.label : place || "Все направления";
+    remember(`${mode === "tour" ? "Туры" : "Автобус"} · ${city} → ${when} · ${from} — ${to} · чел. ${adults} · ${budget || "любой бюджет"} BYN`);
     if (mode === "bus") {
-      setMatches(busTours.filter((item) => item.city === city && item.date >= from && item.date <= to && (!budget || item.price * adults <= budget)).slice(0, 5)
-        .map((item) => ({ name: item.name, date: item.date, price: item.price * adults, path: `/bus-tours/${item.slug}` })));
+      setMatches(busTours.filter((item) => item.city === city && (!place || item.route.split(" → ").slice(1,-1).includes(place)) && item.date >= from && item.date <= to && (!budget || item.price * adults <= budget)).slice(0, 5)
+        .map((item) => ({ name: item.name, date: item.date, price: item.price * adults, photo:item.photo, path: `/bus-tours/${item.slug}?adults=${adults}` })));
     } else {
       const criteria: Criteria = { ...defaultCriteria, format:"any", country, city, from, to, adults, budget, minNights:0, maxNights:30 };
-      setMatches(findTours(criteria).slice(0, 5).map((tour) => ({ name: tour.name, date: tour.departure, price: totalPrice(tour, adults, 0), path:`/tours/${tour.slug}?${queryString(criteria)}` })));
+      setMatches(findTours(criteria).slice(0, 5).map((tour) => ({ name: tour.name, photo:tour.image, hotel:tour.hotel, date: tour.departure, price: totalPrice(tour, adults, 0), path:`/tours/${tour.slug}?${queryString(criteria)}` })));
     }
   }
 
@@ -60,19 +81,27 @@ export function TravelChat() {
       <header><strong>Помощник VIP TOURS</strong><button className="icon-button" type="button" aria-label="Закрыть чат" onClick={dismiss}><X size={18} /></button></header>
       <p className="chat-greeting">Здравствуйте! Что вас интересует?</p>
       <div className="chat-options">{services.map(([label, target]) => target.startsWith("/")
-        ? <a key={target} className="button button-soft" href={target} onClick={dismiss}>{label}</a>
+        ? <a key={target} className="button button-soft" href={target} onClick={()=>follow(label)}>{label}</a>
         : <button key={target} type="button" className={`button ${mode === target ? "button-primary" : "button-soft"}`} onClick={() => { setMode(target as "tour" | "bus"); setMatches(null); }}>{label}</button>)}</div>
-      {mode && <form className="chat-form" onSubmit={search}>
+      {mode && <form key={mode} className="chat-form" onSubmit={search} onChange={()=>setMatches(null)}>
         <div className="two-fields"><label>Отправление<select name="city"><option>Минск</option><option>Брест</option><option>Гродно</option></select></label>
-        {mode === "tour" ? <label>Страна<select name="country" defaultValue="turkey">{countries.map(({value,label}) => <option key={value} value={value}>{label}</option>)}</select></label> : <label>Участники<input name="adults" type="number" min={1} max={9} defaultValue={2} required /></label>}</div>
-        <div className="two-fields"><label>С<input name="from" type="date" defaultValue="2027-06-14" required /></label><label>По<input name="to" type="date" defaultValue="2027-06-21" required /></label></div>
+        {mode === "tour" ? <label>Страна<select name="country" defaultValue="turkey">{countries.map(({value,label}) => <option key={value} value={value}>{label}</option>)}</select></label> : <label>Участники<input name="adults" type="number" min={1} max={6} defaultValue={2} required /></label>}</div>
+        {mode === "bus" && <label>Направление<select name="place"><option value="">Любое</option>
+          {[...new Set(busTours.flatMap(item=>item.route.split(" → ").slice(1,-1)))].map(city => <option key={city}>{city}</option>)}
+        </select></label>}
+        <div className="two-fields"><label>С<input name="from" type="date" min={minskDate()} defaultValue="2027-06-14" required /></label><label>По<input name="to" type="date" min={minskDate()} defaultValue={mode === "bus" ? "2027-06-30" : "2027-06-21"} required /></label></div>
         <div className="two-fields">{mode === "tour" && <label>Взрослые<input name="adults" type="number" min={1} max={6} defaultValue={2} required /></label>}<label>До, BYN<input name="budget" type="number" min={0} defaultValue={5000} /></label></div>
         <button className="button button-primary" type="submit">Показать варианты</button>
       </form>}
-      {matches && <div aria-live="polite">{matches.length ? <ul className="quote-lines">{matches.map((item) => <li key={item.path}><span><a className="text-link" href={item.path} onClick={dismiss}>{item.name}</a><br />{shortDate(item.date)}</span><strong>{money(item.price)}</strong></li>)}</ul> : <p className="chat-greeting">Подходящих предложений нет. Измените даты или бюджет.</p>}</div>}
-      <a className="text-link" href="/contacts/feedback" onClick={dismiss}>Обратиться к сотруднику</a>
+      {matches && <div aria-live="polite">{matches.length ? <><p className="chat-greeting">Демонстрационные предложения. Итог за группу.</p>
+        {matches.map(item => <a className="chat-result" key={item.path} href={item.path} onClick={()=>follow(item.name)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={item.photo} alt="" width={68} height={72} />
+          <span><strong className="text-link">{item.name}</strong>{item.hotel && <small>{item.hotel}</small>}<small>{shortDate(item.date)} · {money(item.price)}</small></span>
+        </a>)}</> : <p className="chat-greeting">Подходящих предложений нет. Измените даты или бюджет.</p>}</div>}
+      <a className="text-link" href="/contacts/feedback" onClick={()=>follow("Передача менеджеру")}>Обратиться к сотруднику</a>
     </section>}
-    {greeting && !open && <button className="chat-nudge" type="button" onClick={() => { setGreeting(false); setOpen(true); }}>Помочь с подбором?</button>}
+    {greeting && !open && <div className="chat-nudge"><button type="button" onClick={() => { setGreeting(false); setOpen(true); }}>Помочь с подбором?</button><button type="button" aria-label="Закрыть приветствие" onClick={dismiss}><X size={16} /></button></div>}
     <button className="chat-trigger" type="button" aria-expanded={open} aria-label={open ? "Свернуть помощника" : "Помощник VIP TOURS"} onClick={() => open ? dismiss() : setOpen(true)}><MessageCircle size={23} /></button>
   </aside>;
 }

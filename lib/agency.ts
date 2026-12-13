@@ -5,8 +5,8 @@ import { getDb } from "@/db";
 import { agencies, agencyInvitations, agencyMembers, selections, siteAccounts } from "@/db/schema";
 import { getTour } from "./tours";
 import { accountEmail, getSiteUser, hashPassword, newPassword, newToken, requireAdmin, tokenHash, verifyPassword } from "./site-auth";
-import { audit, idToken, requestedAgency, requireScope, StageError, validContact } from "./stage-store";
-import { busTours, excursions, flights } from "./stage-data";
+import { audit, readCatalog, idToken, requestedAgency, requireScope, StageError, validContact } from "./stage-store";
+import { busTours, catalogExcursions, flights, type CatalogSettings } from "./stage-data";
 import { hotels } from "./hotels";
 
 const registeredAgency = z.object({
@@ -98,7 +98,7 @@ export async function agencyDocument(id: string, index: number) {
   } });
 }
 
-export function selectionLink(id: string) {
+export function selectionLink(id: string, catalog:CatalogSettings) {
   const [kind, slug] = id.split(":");
   if (kind === "tour") {
     const tour = getTour(slug);
@@ -109,12 +109,12 @@ export function selectionLink(id: string) {
     return tour ? { name: tour.name, path: `/bus-tours/${slug}` } : undefined;
   }
   if (kind === "excursion") {
-    const tour = excursions.find((item) => item.slug === slug);
+    const tour = catalogExcursions(catalog).find((item) => item.slug === slug);
     return tour ? { name: tour.name, path: `/excursions/${slug}` } : undefined;
   }
   if (kind === "flight") {
     const flight = flights.find((item) => item.slug === slug);
-    return flight ? { name: flight.route, path: `/flights/${slug}` } : undefined;
+    return flight ? { name: flight.route+" · "+flight.number, path: `/flights/${slug}?date=2027-06-14` } : undefined;
   }
   if (kind === "hotel") {
     const hotel = hotels.find((item) => item.slug === slug);
@@ -125,8 +125,9 @@ export function selectionLink(id: string) {
 export async function saveSelection(agencyId: string, title: string, offerIds: string[]) {
   const scope = await requireScope();
   await requestedAgency(scope, agencyId);
+  const catalog = await readCatalog();
   const offers = [...new Set(offerIds)];
-  if (offers.length < 1 || offers.length > 12 || offers.some((id) => !selectionLink(id))) throw new StageError("Выберите от одного до двенадцати доступных предложений.");
+  if (offers.length < 1 || offers.length > 12 || offers.some((id) => !selectionLink(id,catalog))) throw new StageError("Выберите от одного до двенадцати доступных предложений.");
   const id = idToken();
   await getDb().insert(selections).values({ id, agencyId, title, offers: JSON.stringify(offers), createdAt: new Date().toISOString() });
   return id;
@@ -200,4 +201,12 @@ export async function acceptInvitation(token: string, email: string, password: s
   }).from(agencyInvitations).where(and(eq(agencyInvitations.tokenHash, hash), gt(agencyInvitations.expiresAt, now))));
   const [, result] = await db.batch([createAccount, join, consume]);
   if (!result.length) throw new StageError("Приглашение уже использовано. Запросите новое у владельца агентства.", 409);
+}
+
+export async function setCommission(id:string, percent:number) {
+  const admin = await requireAdmin();
+  const updated = await getDb().update(agencies).set({ commission:percent }).where(and(
+    eq(agencies.id,id),eq(agencies.status,"approved"))).returning({name:agencies.name});
+  if (!updated.length) throw new StageError("Активное агентство не найдено.",404);
+  await audit(admin.userId,id,`${updated[0].name} · комиссия ${percent}%`);
 }

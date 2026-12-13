@@ -5,8 +5,8 @@ export const busTours = [
 ];
 
 export const excursions = [
-  { slug: "minsk-walk", name: "Прогулка по Минску", country: "Беларусь", destinations: ["Минск"], route: "Верхний город и Троицкое предместье", place: "Площадь Свободы, у городской ратуши", language: "Русский", time: "11:00 · 3 часа", dates: ["2027-06-14", "2027-06-18", "2027-06-21"], price: 55, seats: 8, photo: "/images/minsk.webp" },
-  { slug: "castles-guide", name: "Замки Беларуси", country: "Беларусь", destinations: ["Мир", "Несвиж"], route: "Мирский замок и дворец в Несвиже", place: "Минск, возле центрального автовокзала", language: "Русский", time: "08:30 · 1 день", dates: ["2027-06-14", "2027-06-19", "2027-06-21"], price: 80, seats: 6, photo: "/images/castles.webp" },
+  { slug: "minsk-walk", program:"Встреча у ратуши, прогулка по Верхнему городу и набережной Свислочи. Завершим маршрут в Троицком предместье.", name: "Прогулка по Минску", country: "Беларусь", destinations: ["Минск"], route: "Верхний город и Троицкое предместье", place: "Площадь Свободы, у городской ратуши", language: "Русский", time: "11:00 · 3 часа", dates: ["2027-06-14", "2027-06-18", "2027-06-21"], price: 55, seats: 8, photo: "/images/minsk.webp" },
+  { slug: "castles-guide", program:"Выезд из Минска, экскурсия по Мирскому замку, перерыв на обед, посещение дворца и парка в Несвиже. Вечером возвращаемся в Минск.", name: "Замки Беларуси", country: "Беларусь", destinations: ["Мир", "Несвиж"], route: "Мирский замок и дворец в Несвиже", place: "Минск, возле центрального автовокзала", language: "Русский", time: "08:30 · 1 день", dates: ["2027-06-14", "2027-06-19", "2027-06-21"], price: 80, seats: 6, photo: "/images/castles.webp" },
 ];
 
 export const flights = [
@@ -36,6 +36,9 @@ export type VisaOption = (typeof visaOptions)[number];
 export type TranslationDocument = (typeof documents)[number];
 
 export type CatalogSettings = {
+  chatDelay?: number;
+  reviews?: {id:string;author:string;message:string}[];
+  excursionList?: typeof excursions;
   banner: string;
   about: string;
   contacts: string;
@@ -108,3 +111,20 @@ export function translationQuote(items: Record<string, number>, rush: boolean, c
     return { ...document, quantity, price, total: quantity * price };
   });
 }
+
+export function minskDate() {
+  return new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+}
+
+export function catalogExcursions(catalog:CatalogSettings) {
+  return catalog.excursionList ?? excursions.map(item => ({
+    ...item, name:catalog.excursionTitles?.[item.slug] ?? item.name,
+    price:catalog.excursionPrices[item.slug] ?? item.price,
+    dates:catalog.excursionDates[item.slug] ?? item.dates,
+    seats:catalog.excursionSeats[item.slug] ?? item.seats,
+  }));
+}
+export const excursionPhotos = {
+  "/images/minsk.webp":"Минск", "/images/castles.webp":"Замки", "/images/mountains.webp":"Горы",
+  "/images/antalya.webp":"Анталья", "/images/side.webp":"Сиде", "/images/resort.webp":"Курорт",
+};

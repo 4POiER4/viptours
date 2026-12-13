@@ -5,6 +5,12 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    files: ["app/**/*.tsx","components/**/*.tsx"],
+    // This project runs on vinext. Its Next Link navigation fails in the Docker
+    // worker, so internal links deliberately use native document navigation.
+    rules: { "@next/next/no-html-link-for-pages": "off" },
+  },
   globalIgnores([
     "dist/**",
     ".vinext/**",

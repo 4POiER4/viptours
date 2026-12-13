@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- The Docker preview uses full-page navigation. */
 import { and, asc, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { BedDouble, BusFront, CalendarDays, ClipboardList, FileText, FolderOpen, Languages, MapPin, Plane, Route, UsersRound } from "lucide-react";
 import { getDb } from "@/db";
@@ -40,7 +39,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
     db.query.reservations.findMany({ where: and(eq(reservations.agencyId, agency.id), inArray(reservations.status, ["pending", "price_changed", "confirmed", "rejected"])),
       columns: { token: true, name: true, status: true, reference: true }, orderBy: desc(reservations.updatedAt), limit: 6 }),
     db.query.reservations.findMany({ where: and(eq(reservations.agencyId, agency.id), eq(reservations.status, "confirmed"),
-      ne(reservations.payment, "paid"), isNotNull(reservations.dueAt)), columns: { token: true, name: true, dueAt: true, price: true },
+      inArray(reservations.payment, ["none", "declined", "unpaid"]), isNotNull(reservations.dueAt)), columns: { token: true, name: true, dueAt: true, price: true },
       orderBy: asc(reservations.dueAt), limit: 6 }),
   ]);
   const suffix = `?agency=${agency.id}`;

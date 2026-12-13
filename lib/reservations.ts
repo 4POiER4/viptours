@@ -2,20 +2,20 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { reservations } from "@/db/schema";
-import { busTours, excursions, flights, type CatalogSettings } from "./stage-data";
-import { audit, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, validToken, visitScope } from "./stage-store";
+import { busTours, catalogExcursions, minskDate, flights, type CatalogSettings } from "./stage-data";
+import { audit, checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, validToken, visitScope } from "./stage-store";
 import { getSiteUser, requireAdmin } from "./site-auth";
 import { getTour, isDate } from "./tours";
 
 const quoteInput = z.object({
   kind: z.enum(["tour", "bus", "excursion", "flight"]), offer: z.string().max(64),
   date: z.string().refine(isDate), returnDate: z.string().refine(isDate).optional(),
-  fare: z.string().max(32).default(""), participants: z.number().int().min(1).max(9),
+  fare: z.string().max(32).default(""), participants: z.number().int().min(1).max(10), children: z.number().int().min(0).max(4).optional(),
   agencyId: z.string().uuid().optional(), promo: z.string().max(30).default(""),
 });
 const orderInput = quoteInput.extend({
   idempotencyKey: z.string().uuid(), contact: z.string().trim().max(120), consent: z.literal(true),
-  travelers: z.array(z.string().trim().min(2).max(80)).min(1).max(9),
+  travelers: z.array(z.string().trim().min(2).max(80)).min(1).max(10),
   acceptedPrice: z.number().int().min(1).max(10000000),
 });
 type ReservationQuote = z.infer<typeof quoteInput>;
@@ -26,7 +26,7 @@ function offerDetails(data: ReservationQuote, catalog: CatalogSettings) {
     case "tour": {
       const item = getTour(data.offer);
       if (!item || item.departure !== data.date) throw new StageError("Выбранный выезд недоступен.", 404);
-      return { name: item.name, route: `${item.city} → ${item.place}`, fare: "Пакетный тур", price: item.price, capacity: 24 };
+      return { name: item.name, route: `${item.city} → ${item.place}`, fare: data.children ? `Пакетный тур · детей: ${data.children}` : "Пакетный тур", childPrice: item.childPrice, price: item.price, capacity: 24 };
     }
     case "bus": {
       const item = busTours.find((tour) => tour.slug === data.offer);
@@ -34,9 +34,9 @@ function offerDetails(data: ReservationQuote, catalog: CatalogSettings) {
       return { name: item.name, route: item.route, fare: "Автобусный тур", price: item.price, capacity: 28 };
     }
     case "excursion": {
-      const item = excursions.find((tour) => tour.slug === data.offer);
-      if (!item || !(catalog.excursionDates[item.slug] ?? item.dates).includes(data.date)) throw new StageError("Выберите доступную дату экскурсии.", 404);
-      return { name: catalog.excursionTitles?.[item.slug] ?? item.name, route: item.route, fare: item.place, price: catalog.excursionPrices[item.slug] ?? item.price, capacity: catalog.excursionSeats[item.slug] ?? item.seats };
+      const item = catalogExcursions(catalog).find((tour) => tour.slug === data.offer);
+      if (!item || !item.dates.includes(data.date)) throw new StageError("Выберите доступную дату экскурсии.", 404);
+      return { name: item.name, route: item.route, fare: item.place, price: item.price, capacity: item.seats };
     }
     case "flight": {
       const item = flights.find((flight) => flight.slug === data.offer);
@@ -52,18 +52,22 @@ export async function bookingQuote(raw: unknown) {
   const parsed = quoteInput.safeParse(raw);
   if (!parsed.success) throw new StageError("Проверьте параметры бронирования.");
   const data = parsed.data;
+  if (data.date < minskDate()) throw new StageError("Дата выезда уже прошла.");
   const scope = await visitScope();
   const agency = await requestedAgency(scope, data.agencyId);
   if ((data.kind === "tour" || data.kind === "bus") && !agency) throw new StageError("Бронирование тура доступно из кабинета агентства.", 403);
   const catalog = await readCatalog();
   const offer = offerDetails(data, catalog);
-  const price = offer.price * data.participants;
-  return { data, scope, agencyId: agency?.id ?? null, offer, price, coupon: promoQuote(catalog, data.promo, data.kind, price, agency?.id) };
+  if (await remainingSeats(data.offer, data.date, offer.capacity, data.kind) < data.participants) throw new StageError("Свободных мест меньше, чем участников.", 409);
+  const children = data.children ?? 0;
+  if (children >= data.participants || (data.kind !== "tour" && (children || data.participants > 9))) throw new StageError("Проверьте состав группы.");
+  const price = offer.price * (data.participants - children) + (offer.childPrice ?? 0) * children;
+  return { data, scope, commission: agency?.commission ?? 0, agencyId: agency?.id ?? null, offer, price, coupon: promoQuote(catalog, data.promo, data.kind, price, agency?.id) };
 }
 
-export async function remainingSeats(offer: string, departure: string, capacity: number) {
+export async function remainingSeats(offer: string, departure: string, capacity: number, kind: ReservationQuote["kind"] = "excursion") {
   const row = await getDb().get<{ used: number }>(sql`SELECT coalesce(sum(participants), 0) AS used FROM stage_reservations
-    WHERE offer=${offer} AND departure=${departure} AND status NOT IN ('cancelled', 'rejected')`);
+    WHERE kind=${kind} AND offer=${offer} AND departure=${departure} AND status NOT IN ('cancelled', 'rejected')`);
   return Math.max(0, capacity - (row?.used ?? 0));
 }
 
@@ -85,7 +89,11 @@ export async function createBooking(raw: unknown) {
 
   const prior = await original();
   if (prior) return prior;
-  const { offer, price, coupon, agencyId } = await bookingQuote(data);
+  const { offer, price, coupon, agencyId, commission } = await bookingQuote(data);
+  checkTotal(raw, coupon.total);
+  const tracking = z.object({ source:z.enum(["site","chat"]).default("site"), campaign:z.string().max(160).default("") }).safeParse(raw);
+  if (!tracking.success) throw new StageError("Проверьте параметры источника.");
+  const meta = tracking.data;
   if (data.acceptedPrice !== price) throw new StageError("Цена изменилась. Обновите карточку и подтвердите актуальную стоимость.", 409);
   const ref = makeReference("BR");
   const token = idToken();
@@ -94,18 +102,18 @@ export async function createBooking(raw: unknown) {
   const payment = data.kind === "flight" ? "unpaid" : "none";
   const inserted = await db.run(sql`INSERT INTO stage_reservations
     (reference, token, idempotency_key, fingerprint, scope, agency_id, kind, offer, name, route, departure, return_date, fare,
-      participants, travelers, contact, original_price, price, promo, discount, status, payment, created_at, updated_at)
+      participants, travelers, contact, original_price, price, promo, discount, status, payment, created_at, updated_at, commission, source, campaign)
     SELECT ${ref}, ${token}, ${data.idempotencyKey}, ${key}, ${scope}, ${agencyId}, ${data.kind}, ${data.offer}, ${offer.name}, ${offer.route},
       ${data.date}, ${data.returnDate ?? null}, ${offer.fare}, ${data.participants}, ${JSON.stringify(data.travelers)}, ${data.contact},
-      ${price}, ${coupon.total}, ${coupon.code || null}, ${coupon.discount}, ${state}, ${payment}, ${now}, ${now}
+      ${price}, ${coupon.total}, ${coupon.code || null}, ${coupon.discount}, ${state}, ${payment}, ${now}, ${now}, ${commission}, ${agencyId ? "agency" : meta.source}, ${meta.campaign}
     WHERE ${promoCapacity(coupon.code, coupon.limit)} AND ${data.participants} +
-      (SELECT coalesce(sum(participants), 0) FROM stage_reservations WHERE scope=${scope} AND offer=${data.offer} AND departure=${data.date}
+      (SELECT coalesce(sum(participants), 0) FROM stage_reservations WHERE kind=${data.kind} AND offer=${data.offer} AND departure=${data.date}
         AND status NOT IN ('cancelled','rejected')) <= ${offer.capacity}
     ON CONFLICT(idempotency_key) DO NOTHING`);
   if (inserted.meta.changes) return { reference: ref, statusPath: `/orders/${token}`, created: true };
   const repeated = await original();
   if (repeated) return repeated;
-  if (await remainingSeats(data.offer, data.date, offer.capacity) < data.participants) throw new StageError("Свободных мест меньше, чем участников.", 409);
+  if (await remainingSeats(data.offer, data.date, offer.capacity, data.kind) < data.participants) throw new StageError("Свободных мест меньше, чем участников.", 409);
   throw new StageError("Лимит применений промокода исчерпан.", 409);
 }
 
@@ -120,14 +128,14 @@ export async function visibleBooking(token: string): Promise<Booking | undefined
 
 type OrderChange = Partial<Pick<Booking, "status" | "payment" | "price" | "pendingPrice">>;
 
-function nextState(order: Booking, action: string): OrderChange | undefined {
+function nextState(order: Booking, action: string, newPrice?: number): OrderChange | undefined {
   const { status, payment, kind } = order;
   const flight = kind === "flight";
   const withSupplier = kind === "tour" || kind === "bus";
   switch (action) {
     case "supplier_confirm": if (withSupplier && status === "pending") return { status: "confirmed" }; break;
     case "supplier_reject": if (withSupplier && status === "pending") return { status: "rejected" }; break;
-    case "supplier_price": if (withSupplier && status === "pending") return { status: "price_changed", pendingPrice: order.price + 120 }; break;
+    case "supplier_price": if (withSupplier && status === "pending" && newPrice && newPrice !== order.price) return { status: "price_changed", pendingPrice: newPrice }; break;
     case "confirm_price": if (status === "price_changed" && order.pendingPrice !== null) return { status: "confirmed", price: order.pendingPrice, pendingPrice: null }; break;
     case "pay": if ((flight || order.agencyId) && status === "confirmed" && ["none", "unpaid", "processing", "declined"].includes(payment)) return { payment: "paid" }; break;
     case "delay": if (flight && status === "confirmed" && ["unpaid", "declined"].includes(payment)) return { payment: "processing" }; break;
@@ -135,17 +143,18 @@ function nextState(order: Booking, action: string): OrderChange | undefined {
     case "refund": if (status === "confirmed" && payment === "paid") return { payment: "refund_requested" }; break;
     case "refund_confirm": if (payment === "refund_requested") return { payment: "refunded", status: "cancelled" }; break;
     case "cancel": if (["pending", "confirmed", "price_changed"].includes(status) && !["paid", "processing", "refund_requested", "refunded"].includes(payment)) return { status: "cancelled", pendingPrice: null }; break;
-    case "request_change": if (withSupplier && status === "confirmed") return { status: "pending" }; break;
+    case "request_change": if (withSupplier && status === "confirmed" && payment === "none") return { status: "pending" }; break;
   }
 }
 
-export async function changeBooking(token: string, action: string) {
+export async function changeBooking(token: string, action: string, newPrice?: number) {
   const staffAction = ["supplier_confirm", "supplier_reject", "supplier_price", "pay", "delay", "decline", "refund_confirm"].includes(action);
   if (staffAction) await requireAdmin();
+  if (action === "confirm_price" && (await getSiteUser())?.role === "admin") throw new StageError("Новую стоимость должен подтвердить агент.", 403);
   const order = await visibleBooking(token);
   if (!order) throw new StageError("Бронирование не найдено.", 404);
   if (order.agencyId && (await getSiteUser())?.role !== "admin") await requestedAgency(await visitScope(), order.agencyId);
-  const change = nextState(order, action);
+  const change = nextState(order, action, newPrice);
   if (!change) {
     if ((action === "pay" && order.payment === "paid") || (action === "refund" && order.payment === "refund_requested") ||
       (action === "refund_confirm" && order.payment === "refunded")) return;
@@ -156,14 +165,15 @@ export async function changeBooking(token: string, action: string) {
     eq(reservations.token, token), eq(reservations.status, order.status), eq(reservations.payment, order.payment), eq(reservations.updatedAt, order.updatedAt),
   )).returning({ reference: reservations.reference });
   if (!result.length) throw new StageError("Статус изменился. Обновите страницу.", 409);
-  await audit(order.scope, order.reference, action);
+  await audit(await visitScope(), order.reference, action);
 }
 
 export async function setPaymentDue(token: string, dueAt: string | null) {
   const user = await requireAdmin();
   if (!validToken(token)) throw new StageError("Бронирование не найдено.", 404);
   const rows = await getDb().update(reservations).set({ dueAt, updatedAt: new Date().toISOString() })
-    .where(and(eq(reservations.token, token), eq(reservations.status, "confirmed"))).returning({ reference: reservations.reference });
+    .where(and(eq(reservations.token, token), eq(reservations.status, "confirmed"),
+      sql`(agency_id IS NOT NULL OR kind = 'flight') AND payment IN ('none','unpaid','declined')`)).returning({ reference: reservations.reference });
   if (!rows.length) throw new StageError("Срок оплаты можно установить для подтверждённого заказа.", 409);
   await audit(user.userId, rows[0].reference, "Обновлён срок оплаты");
 }

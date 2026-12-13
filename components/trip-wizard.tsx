@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Building2, ChevronLeft, ChevronRight, Compass, Mountain, Waves } from "lucide-react";
 import { cities, type Criteria, defaultCriteria, formats, isDate, queryString, readCriteria } from "@/lib/tours";
+import { minskDate } from "@/lib/stage-data";
 import { TourDestinationFields } from "./tour-destination-fields";
 
 const steps = ["Отдых", "Маршрут", "Даты", "Туристы"];
@@ -36,7 +37,7 @@ function Calendar({ from, to, select }: { from: string; to: string; select: (day
           const value = day.toISOString().slice(0, 10);
           const isEdge = value === from || value === to;
           return <button key={value} type="button" className={isEdge ? "calendar-edge" : value > from && value < to ? "calendar-range" : ""}
-            aria-label={fullDate.format(day)} aria-pressed={isEdge}
+            disabled={value < minskDate()} aria-label={fullDate.format(day)} aria-pressed={isEdge}
             onClick={() => select(value)}>{day.getUTCDate()}</button>;
         })}
       </div>
@@ -57,8 +58,10 @@ export function TripWizard() {
       if (!saved) return;
       const { criteria: query, step: savedStep } = JSON.parse(saved);
       if (typeof query === "string" && Number.isInteger(savedStep) && savedStep >= 0 && savedStep < steps.length) {
-        setCriteria(readCriteria(new URLSearchParams(query)));
-        setStep(savedStep);
+        const restored = readCriteria(new URLSearchParams(query));
+        if (restored.from < minskDate()) return;
+        const frame = requestAnimationFrame(() => { setCriteria(restored); setStep(savedStep); });
+        return () => cancelAnimationFrame(frame);
       }
     } catch { /* Storage is optional for the form to work. */ }
   }, []);

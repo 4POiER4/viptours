@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- The Docker preview uses full-page navigation. */
 import { AgencyContentEditor } from "@/components/agency-content-editor";
 import { readAgencyContent } from "@/lib/agency-content-store";
 import { requireRole } from "@/lib/site-auth";

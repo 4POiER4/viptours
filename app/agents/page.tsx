@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- The Docker preview uses full-page navigation. */
 import { ArrowUpRight, ClipboardList, FolderOpen, UsersRound } from "lucide-react";
 import { agencyContentLabels } from "@/lib/agency-content";
 import { readAgencyContent } from "@/lib/agency-content-store";

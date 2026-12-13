@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
+import { Thanks } from "@/components/thanks";
 import { CircleCheck } from "lucide-react";
 import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
@@ -29,6 +30,7 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
   return (
     <div className="container inner-page status-page">
       <section className="panel status-panel">
+        {consultation && <Thanks />}
         <span className="success-icon"><CircleCheck size={30} /></span>
         <p className="status-label">Заявка {request.reference}</p>
         <h1>{consultation ? "Спасибо за заявку!" : "Тестовая заявка принята"}</h1>
@@ -42,10 +44,10 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
           {request.departure && <div><dt>{flight ? "Желаемая дата вылета" : hotel ? "Заезд" : request.service === "custom" ? "Начало поездки" : "Дата выезда"}</dt><dd>{shortDate(request.departure)}{["tour", "bus", "hotel"].includes(request.service) && ` · ${duration(request.nights)}`}</dd></div>}
           {trip && <div><dt>Туристы</dt><dd>{groupSize(request.adults, request.children)}</dd></div>}
           {request.discount > 0 && <div><dt>Скидка по промокоду</dt><dd>{money(request.discount)}</dd></div>}
-          {request.totalByn > 0 && <div><dt>Предварительная стоимость</dt><dd>{money(request.totalByn)}</dd></div>}
+          {(request.totalByn > 0 || request.discount > 0) && <div><dt>Предварительная стоимость</dt><dd>{money(request.totalByn)}</dd></div>}
           {request.details && request.service !== "feedback" && <div><dt>Детали</dt><dd>{request.details}</dd></div>}
         </dl>
-        <a className="button button-primary" href="/">Вернуться к подбору</a>
+        {request.agencyId ? <a className="button button-primary" href={`/agents/orders?agency=${request.agencyId}`}>К заказам агентства</a> : <a className="button button-primary" href="/">Вернуться к подбору</a>}
       </section>
     </div>
   );

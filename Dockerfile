@@ -18,7 +18,7 @@ COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/dist /app/dist
 COPY --from=build /app/scripts/sites-env.mjs /app/scripts/tool-environment.mjs /app/scripts/
 COPY --from=build /app/docker/ /app/docker/
-RUN mkdir -p /data /app/dist/server/.wrangler && chown node:node /data /app/dist/server/.wrangler
+RUN mkdir -p /data /backups /app/dist/server/.wrangler && chown node:node /data /backups /app/dist/server/.wrangler
 USER node
 EXPOSE 8080
 CMD ["node", "docker/server.mjs"]

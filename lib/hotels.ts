@@ -1,3 +1,4 @@
+import { minskDate } from "./stage-data";
 import { z } from "zod";
 import { isDate } from "./tours";
 
@@ -69,7 +70,7 @@ export function hotelSearchQuery(search: HotelSearch, agency = "") {
 }
 
 export function validHotelSearch(search: HotelSearch) {
-  return search.checkOut > search.checkIn && search.checkIn >= new Date().toISOString().slice(0, 10);
+  return search.checkOut > search.checkIn && search.checkIn >= minskDate();
 }
 
 const normalizePlace = (value: string) => value.trim().toLowerCase().replaceAll("ё", "е");

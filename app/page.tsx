@@ -1,8 +1,8 @@
 import { BedDouble, BusFront, Camera, MapPinned, Plane, Sparkles } from "lucide-react";
 import { TripWizard } from "@/components/trip-wizard";
 import { TourCard } from "@/components/tour-card";
-import { tours } from "@/lib/tours";
-import { readCatalog } from "@/lib/stage-store";
+import { money, tours } from "@/lib/tours";
+import { readCatalog, visiblePromos } from "@/lib/stage-store";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +16,7 @@ const quickLinks = [
 
 export default async function Home() {
   const catalog = await readCatalog();
+  const [promo] = await visiblePromos(catalog);
   return (
     <div className="container home">
       {catalog.banner && <div className="notice stage-banner">{catalog.banner}</div>}
@@ -46,6 +47,24 @@ export default async function Home() {
         <div className="tour-grid">
           {[tours[0], tours[3], tours[4]].map((tour) => <TourCard key={tour.slug} tour={tour} adults={2} childCount={0} />)}
         </div>
+      </section>
+      <section className="home-info" aria-label="Полезная информация">
+        <article className="panel service-copy">
+          <p className="section-kicker">Акции</p>
+          <h2>{promo ? `Скидка ${promo.mode === "percent" ? promo.value+"%" : money(promo.value)}` : "Предложения сезона"}</h2>
+          {promo && <p>Промокод <strong>{promo.code}</strong> при заказе от {money(promo.minimum)}. Действует до {promo.ends.split("-").reverse().join(".")}.</p>}
+          <a className="text-link" href="/promotions">Условия акций</a>
+        </article>
+        <article className="panel service-copy">
+          <p className="section-kicker">Контакты</p><h2>Связаться с нами</h2>
+          <p className="dialog-log">{catalog.contacts}</p><a className="text-link" href="/contacts/feedback">Написать менеджеру</a>
+        </article>
+      </section>
+      <section className="destination-section">
+        <div className="section-heading"><h2>Отзывы о поездках</h2><a className="text-link" href="/reviews">Все отзывы</a></div>
+        {catalog.reviews?.length ? <div className="tour-grid">{catalog.reviews.slice(0,3).map(item =>
+          <article className="panel service-copy" key={item.id}><strong>{item.author}</strong><p className="dialog-log">{item.message}</p></article>)}</div>
+          : <p>Уже путешествовали с нами? <a className="text-link" href="/contacts/feedback">Поделитесь впечатлениями</a></p>}
       </section>
     </div>
   );

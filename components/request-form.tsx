@@ -13,7 +13,7 @@ export function RequestForm({ tourSlug, adults, childCount: children, service = 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void submit({ ...selection, promo, name: String(form.get("name")), contact: String(form.get("contact")), consent: form.has("consent") });
+    void submit({ ...selection, promo, name: String(form.get("name")), contact: String(form.get("contact")), acceptedTotal: form.has("acceptedTotal") ? Number(form.get("acceptedTotal")) : undefined, consent: form.has("consent") });
   }
 
   return (

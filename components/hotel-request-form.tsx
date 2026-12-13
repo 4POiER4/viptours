@@ -14,7 +14,7 @@ export function HotelRequestForm({ search, offer, expectedTotal, agencyId }: {
   return <form className="panel stage-form" onSubmit={(event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void submit({ ...selection, promo, name: String(form.get("name")), contact: String(form.get("contact")), consent: form.has("consent") });
+    void submit({ ...selection, promo, name: String(form.get("name")), contact: String(form.get("contact")), acceptedTotal: form.has("acceptedTotal") ? Number(form.get("acceptedTotal")) : expectedTotal, consent: form.has("consent") });
   }}>
     <h2>Оставить заявку на отель</h2>
     <p>Менеджер проверит наличие номеров и согласует стоимость проживания.</p>

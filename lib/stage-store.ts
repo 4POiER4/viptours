@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { agencies, agencyMembers, auditEvents, settings } from "@/db/schema";
 import { catalogScope, getSiteUser } from "./site-auth";
-import { activeCouponList, baseCatalog, type CatalogSettings } from "./stage-data";
+import { activeCouponList, baseCatalog, minskDate, type CatalogSettings } from "./stage-data";
 import { StageError } from "./stage-error";
 
 export { StageError } from "./stage-error";
@@ -89,7 +89,7 @@ export function promoQuote(catalog: CatalogSettings, rawCode: string, service: s
   if (!code) return { code: "", discount: 0, total: amount, limit: 0 };
   const coupons = activeCouponList(catalog);
   const coupon = Object.hasOwn(coupons, code) ? coupons[code] : undefined;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = minskDate();
   if (!coupon?.active) throw new StageError("Промокод не найден или отключён.");
   if (coupon.starts > today || coupon.ends < today) throw new StageError("Промокод сейчас не действует.");
   if ((coupon.audience === "agent" && !agencyId) || (coupon.audience === "public" && agencyId) || (coupon.agencyId && coupon.agencyId !== agencyId)) {
@@ -97,12 +97,34 @@ export function promoQuote(catalog: CatalogSettings, rawCode: string, service: s
   }
   if (coupon.services.length && !coupon.services.includes(service)) throw new StageError("Промокод не действует на эту услугу.");
   if (amount < coupon.minimum || amount <= 0) throw new StageError("Цена заказа ниже минимума для этого промокода.");
-  const discount = Math.min(amount, coupon.mode === "percent" ? Math.floor(amount * coupon.value / 100) : coupon.value);
-  return { code, discount, total: amount - discount, limit: coupon.limit };
+  const cents = Math.round(amount * 100);
+  const discount = Math.min(cents, coupon.mode === "percent" ? Math.round(cents * coupon.value / 100) : coupon.value * 100);
+  return { code, discount: discount / 100, total: (cents - discount) / 100, limit: coupon.limit };
 }
 
 export async function verifyPromoLimit(promo: ReturnType<typeof promoQuote>) {
   if (!promo.code) return;
   const row = await getDb().get<{ available: number }>(sql`SELECT ${promoCapacity(promo.code, promo.limit)} AS available`);
   if (!row?.available) throw new StageError("Лимит применений промокода исчерпан.", 409);
+}
+
+export function checkTotal(input: unknown, total: number) {
+  if (input && typeof input === "object" && "acceptedTotal" in input && input.acceptedTotal !== total) {
+    throw new StageError("Стоимость или скидка изменилась. Обновите страницу и подтвердите новый итог.", 409);
+  }
+}
+
+export async function visiblePromos(catalog:CatalogSettings, agencyId?:string) {
+  const today = minskDate();
+  const available = Object.values(activeCouponList(catalog)).filter(item =>
+    item.active && item.starts <= today && item.ends >= today &&
+    (item.audience === "all" || item.audience === (agencyId ? "agent" : "public")) &&
+    (!item.agencyId || item.agencyId === agencyId));
+  if (!available.length) return [];
+  const counts = await getDb().all<{promo:string; used:number}>(sql`SELECT promo,count(*) AS used FROM (
+    SELECT promo FROM tour_requests WHERE promo IS NOT NULL
+    UNION ALL SELECT promo FROM stage_reservations WHERE promo IS NOT NULL
+  ) GROUP BY promo`);
+  const used = new Map(counts.map(row => [row.promo,row.used]));
+  return available.filter(item => (used.get(item.code) ?? 0) < item.limit);
 }

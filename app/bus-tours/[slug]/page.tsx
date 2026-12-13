@@ -5,12 +5,14 @@ import { BookingForm } from "@/components/booking-form";
 import { RequestForm } from "@/components/request-form";
 import { money, shortDate } from "@/lib/tours";
 
-export default async function BusOffer({params,searchParams}: {params: Promise<{slug:string}>;searchParams: Promise<{agency?:string}>}) {
+export default async function BusOffer({params,searchParams}: {params: Promise<{slug:string}>;searchParams: Promise<{agency?:string;adults?:string}>}) {
   const slug = (await params).slug;
   const item = busTours.find((entry) => entry.slug === slug);
   if (!item) notFound();
-  const agencyId = (await searchParams).agency;
+  const {agency:agencyId, adults:rawAdults} = await searchParams;
+  const adults = typeof rawAdults === "string" && /^[1-6]$/.test(rawAdults) ? Number(rawAdults) : 1;
   const agency = typeof agencyId === "string" ? await activeAgency(await visitScope(), agencyId) : undefined;
+  if (agencyId && !agency) notFound();
   return <div className="container inner-page">
     <a className="back-link" href={agency ? `/bus-tours?agency=${agency.id}` : "/bus-tours"}>К автобусным турам</a>
     <div className="offer-layout"><article className="offer-content">
@@ -20,7 +22,7 @@ export default async function BusOffer({params,searchParams}: {params: Promise<{
       <section className="included panel"><h2>Условия</h2><p className="page-intro">{item.includes}</p></section>
     </article>
     {agency ? <BookingForm kind="bus" offer={item.slug} dates={[{ date: item.date }]} fares={[{ id: "", label: "Автобусный тур", price: item.price }]} agencyId={agency.id} />
-      : <aside className="request-panel panel"><p className="offer-price">{money(item.price)} за человека</p><RequestForm tourSlug={item.slug} service="bus" adults={1} childCount={0} /></aside>}
+      : <aside className="request-panel panel"><p className="offer-price">{money(item.price * adults)} · чел. {adults}</p><RequestForm tourSlug={item.slug} service="bus" adults={adults} childCount={0} /></aside>}
     </div>
   </div>;
 }

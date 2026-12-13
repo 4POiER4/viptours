@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { excursionPhotos } from "./stage-data";
 import { isDate } from "./tours";
 
 export const contentSections = {
   pages: "Тексты сайта",
   excursions: "Экскурсии",
+  reviews: "Отзывы",
   rates: "Отели и авиабилеты",
   visas: "Визовый каталог",
   translations: "Тарифы переводов",
@@ -18,12 +20,22 @@ const services = ["tour", "bus", "excursion", "flight", "hotel", "visa", "transl
 const uniqueIds = (items: { id: string }[]) => new Set(items.map(({ id }) => id)).size === items.length;
 
 export const catalogEdits = z.discriminatedUnion("section", [
-  z.object({ section: z.literal("pages"), banner: z.string().trim().max(180), about: z.string().trim().min(3).max(1500), contacts: z.string().trim().min(3).max(1000) }),
+  z.object({ section: z.literal("pages"), chatDelay:z.number().int().min(0).max(300).optional(), banner: z.string().trim().max(180), about: z.string().trim().min(3).max(1500), contacts: z.string().trim().min(3).max(1000) }),
+  z.object({ section:z.literal("reviews"), reviews:z.array(z.object({
+    id:z.string().uuid(), author:title, message:z.string().trim().min(5).max(700),
+  })).max(60).refine(uniqueIds) }),
   z.object({
     section: z.literal("excursions"), excursionPrices: z.record(price),
     excursionSeats: z.record(z.number().int().min(1).max(300)),
     excursionDates: z.record(z.array(date).min(1).max(12)),
     excursionTitles: z.record(z.string().trim().min(3).max(90)),
+    excursionList:z.array(z.object({
+      slug:z.string().regex(/^[a-z0-9-]{2,60}$/), name:title, country:title, destinations:z.array(title).min(1).max(12),
+      route:z.string().trim().min(3).max(250), program:z.string().trim().min(5).max(1500),
+      place:z.string().trim().min(3).max(200), language:title, time:title,
+      dates:z.array(date).min(1).max(12).refine(values => new Set(values).size === values.length),
+      price, seats:z.number().int().min(1).max(300), photo:z.string().refine(value => Object.hasOwn(excursionPhotos,value)),
+    })).max(40).refine(items => new Set(items.map(item => item.slug)).size === items.length).optional(),
   }),
   z.object({ section: z.literal("rates"), hotelPrices: z.record(price), flightMarkup: z.union([z.literal(10), z.literal(15)]) }),
   z.object({ section: z.literal("visas"), visaOptions: z.array(catalogItem.extend({ country: title, type: title })).min(1).max(250).refine(uniqueIds) }),

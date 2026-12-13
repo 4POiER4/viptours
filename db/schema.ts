@@ -16,6 +16,9 @@ export const tourRequests = sqliteTable("tour_requests", {
   name: text("name").notNull(),
   contact: text("contact").notNull(),
   createdAt: text("created_at").notNull(),
+  source: text("source").notNull().default("site"),
+  campaign: text("campaign").notNull().default(""),
+  dialog: text("dialog").notNull().default(""),
   service: text("service").notNull().default("tour"),
   details: text("details").notNull().default(""),
   scope: text("scope").notNull().default("sample"),
@@ -29,6 +32,7 @@ export const agencies = sqliteTable("stage_agencies", {
   id: text("id").primaryKey(),
   owner: text("owner").notNull(),
   name: text("name").notNull(),
+  commission: integer("commission").notNull().default(5),
   unp: text("unp").notNull(),
   email: text("email").notNull(),
   phone: text("phone").notNull(),
@@ -55,6 +59,9 @@ export const reservations = sqliteTable("stage_reservations", {
   participants: integer("participants").notNull(),
   travelers: text("travelers").notNull(),
   contact: text("contact").notNull(),
+  commission: integer("commission").notNull().default(5),
+  source: text("source").notNull().default("site"),
+  campaign: text("campaign").notNull().default(""),
   originalPrice: integer("original_price").notNull(),
   price: integer("price").notNull(),
   promo: text("promo"),
@@ -65,7 +72,7 @@ export const reservations = sqliteTable("stage_reservations", {
   payment: text("payment", { enum: ["none", "unpaid", "processing", "declined", "paid", "refund_requested", "refunded"] }).notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-}, (table) => [index("stage_reservations_agency").on(table.agencyId), index("stage_reservations_capacity").on(table.scope, table.offer, table.departure, table.status)]);
+}, (table) => [index("stage_reservations_agency").on(table.agencyId), index("stage_reservations_capacity").on(table.kind, table.offer, table.departure, table.status)]);
 
 export const settings = sqliteTable("stage_settings", {
   key: text("key").primaryKey(),
