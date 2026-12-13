@@ -1,4 +1,5 @@
 "use client";
+import {staffRoles} from "@/lib/staff-roles";
 import { useState } from "react";
 import { postStage } from "./checkout-tools";
 
@@ -26,11 +27,25 @@ export function StaffForm({join=false}:{join?:boolean}) {
     </> : <>
       <h2>Пригласить сотрудника</h2>
       <label>Рабочий email<input name="email" type="email" required /></label>
-      <label>Права<select name="role"><option value="editor">Редактор контента</option><option value="analyst">Аналитик отчётов</option></select></label>
+      <label>Права<select name="role">{Object.entries(staffRoles).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
       <small>Передайте ссылку лично сотруднику. Она действует сутки и открывается один раз. Для входа потребуется приложение-аутентификатор.</small>
     </>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {path && <><label>Персональная ссылка<input readOnly value={path} onFocus={e=>e.currentTarget.select()} /></label><a href="/admin/staff" className="text-link">Обновить список</a></>}
     <button className="button button-primary" disabled={busy || (join && !secret)}>{join?"Завершить регистрацию":"Создать приглашение"}</button>
   </form>;
+}
+
+export function StaffRolePicker({id,role}:{id:string;role:string}){
+ const [error,setError]=useState("");
+ return <form className="order-actions" onSubmit={async e=>{
+   e.preventDefault();
+   const selected=new FormData(e.currentTarget).get("role");
+   if(selected===role)return;
+   try{await postStage("/api/admin/staff",{action:"manage",id,active:true,role:selected});location.reload();}
+   catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить права.");}
+ }}>
+   <select name="role" aria-label="Роль" defaultValue={role}>{Object.entries(staffRoles).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>
+   <button className="button button-outline">Сменить роль</button>{error&&<p role="alert">{error}</p>}
+ </form>
 }

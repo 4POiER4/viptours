@@ -50,6 +50,13 @@
       "when": 1797167409486,
       "tag": "0006_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797188671070,
+      "tag": "0007_crm",
+      "breakpoints": true
     }
   ]
 }

@@ -33,7 +33,8 @@ export function TravelChat({delay,packages=tours,busTrips:busTours=buses}:{delay
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const campaign = ["utm_source","utm_medium","utm_campaign"].map(key => params.get(key)).filter(Boolean).join(" / ").slice(0,160);
+    const ad=params.get("ad_id")||params.get("utm_content");
+    const campaign = [params.get("utm_source"),params.get("utm_medium"),params.get("utm_campaign"),ad?"ad="+ad:null].filter(Boolean).join(" / ").slice(0,160);
     try { if (campaign) sessionStorage.setItem("vip-campaign",campaign); } catch { /* Optional attribution. */ }
   },[path]);
 

@@ -6,7 +6,7 @@ import { accountEmail,checkAdminCode,hashPassword,limitAttempt,newPassword,newTo
 import { apiJson,jsonReply } from "@/lib/stage-api";
 import { audit,StageError } from "@/lib/stage-store";
 
-const role=z.enum(["editor","analyst"]);
+const role=z.enum(["editor","analyst","crm_manager","crm_head","crm_marketing"]);
 const input=z.discriminatedUnion("action",[
   z.object({action:z.literal("invite"),email:accountEmail,role}),
   z.object({action:z.literal("manage"),id:z.string().uuid(),active:z.boolean(),role}),

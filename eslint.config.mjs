@@ -11,6 +11,10 @@ const eslintConfig = defineConfig([
     // worker, so internal links deliberately use native document navigation.
     rules: { "@next/next/no-html-link-for-pages": "off" },
   },
+  {files:["crm/**/*.ts","crm/**/*.tsx","app/api/crm/**/*.ts"],rules:{
+    "@typescript-eslint/no-explicit-any":"off","react-hooks/set-state-in-effect":"off","react-hooks/purity":"off",
+    "@next/next/no-html-link-for-pages":"off"
+  }},
   globalIgnores([
     "dist/**",
     ".vinext/**",

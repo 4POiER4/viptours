@@ -10,7 +10,7 @@ import { agencies, agencyMembers, staffAccounts, siteAccounts, siteLoginLimits, 
 import { StageError } from "./stage-error";
 
 type Role = "admin" | "agent";
-export type SiteUser = { userId: string; email: string; role: Role | "editor" | "analyst" };
+export type SiteUser = { userId: string; email: string; role: Role | import("./staff-roles").StaffRole };
 export const catalogScope = "viptours-docker";
 const sessionSeconds = 8 * 60 * 60;
 const sessionName = "viptours_session";
@@ -178,6 +178,10 @@ export function safeReturn(value: string | undefined, role: Role) {
 export async function requireRole(role: Role, returnTo: string) {
   const user = await getSiteUser();
   if (user?.role === role) return user;
+  if(role==="admin" && user?.role.startsWith("crm_")){
+    if(returnTo==="/admin/crm")return user;
+    redirect("/admin/crm");
+  }
   if (role==="admin" && user && (user.role==="editor" || user.role==="analyst")) {
     const allowed = user.role==="editor" ? ["/admin/content","/admin/agents"] : ["/admin/reports"];
     if (allowed.includes(returnTo.split("?")[0])) return user;
