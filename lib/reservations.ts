@@ -5,7 +5,7 @@ import { reservations } from "@/db/schema";
 import { busTours, catalogExcursions, minskDate, flights, type CatalogSettings } from "./stage-data";
 import { audit, checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, validToken, visitScope } from "./stage-store";
 import { getSiteUser, requireAdmin } from "./site-auth";
-import { getTour, isDate } from "./tours";
+import { tours, getTour, isDate } from "./tours";
 
 const quoteInput = z.object({
   kind: z.enum(["tour", "bus", "excursion", "flight"]), offer: z.string().max(64),
@@ -24,14 +24,14 @@ type Booking = typeof reservations.$inferSelect;
 function offerDetails(data: ReservationQuote, catalog: CatalogSettings) {
   switch (data.kind) {
     case "tour": {
-      const item = getTour(data.offer);
+      const item = getTour(data.offer,catalog.packages ?? tours);
       if (!item || item.departure !== data.date) throw new StageError("Выбранный выезд недоступен.", 404);
-      return { name: item.name, route: `${item.city} → ${item.place}`, fare: data.children ? `Пакетный тур · детей: ${data.children}` : "Пакетный тур", childPrice: item.childPrice, price: item.price, capacity: 24 };
+      return { name: item.name, route: `${item.city} → ${item.place}`, fare: data.children ? `Пакетный тур · детей: ${data.children}` : "Пакетный тур", childPrice: item.childPrice, price: item.price, capacity: item.capacity ?? 24 };
     }
     case "bus": {
-      const item = busTours.find((tour) => tour.slug === data.offer);
+      const item = (catalog.busTrips ?? busTours).find((tour) => tour.slug === data.offer);
       if (!item || item.date !== data.date) throw new StageError("Автобусный выезд недоступен.", 404);
-      return { name: item.name, route: item.route, fare: "Автобусный тур", price: item.price, capacity: 28 };
+      return { name: item.name, route: item.route, fare: "Автобусный тур", price: item.price, capacity: ('capacity' in item && typeof item.capacity==='number') ? item.capacity : 28 };
     }
     case "excursion": {
       const item = catalogExcursions(catalog).find((tour) => tour.slug === data.offer);
@@ -102,10 +102,10 @@ export async function createBooking(raw: unknown) {
   const payment = data.kind === "flight" ? "unpaid" : "none";
   const inserted = await db.run(sql`INSERT INTO stage_reservations
     (reference, token, idempotency_key, fingerprint, scope, agency_id, kind, offer, name, route, departure, return_date, fare,
-      participants, travelers, contact, original_price, price, promo, discount, status, payment, created_at, updated_at, commission, source, campaign)
+      participants, travelers, contact, original_price, price, promo, discount, status, payment, created_at, updated_at, commission, source, campaign, document_state)
     SELECT ${ref}, ${token}, ${data.idempotencyKey}, ${key}, ${scope}, ${agencyId}, ${data.kind}, ${data.offer}, ${offer.name}, ${offer.route},
       ${data.date}, ${data.returnDate ?? null}, ${offer.fare}, ${data.participants}, ${JSON.stringify(data.travelers)}, ${data.contact},
-      ${price}, ${coupon.total}, ${coupon.code || null}, ${coupon.discount}, ${state}, ${payment}, ${now}, ${now}, ${commission}, ${agencyId ? "agency" : meta.source}, ${meta.campaign}
+      ${price}, ${coupon.total}, ${coupon.code || null}, ${coupon.discount}, ${state}, ${payment}, ${now}, ${now}, ${commission}, ${agencyId ? "agency" : meta.source}, ${meta.campaign}, ${data.kind === "excursion" ? "issued" : "waiting"}
     WHERE ${promoCapacity(coupon.code, coupon.limit)} AND ${data.participants} +
       (SELECT coalesce(sum(participants), 0) FROM stage_reservations WHERE kind=${data.kind} AND offer=${data.offer} AND departure=${data.date}
         AND status NOT IN ('cancelled','rejected')) <= ${offer.capacity}
@@ -126,13 +126,15 @@ export async function visibleBooking(token: string): Promise<Booking | undefined
   return order;
 }
 
-type OrderChange = Partial<Pick<Booking, "status" | "payment" | "price" | "pendingPrice">>;
+type OrderChange = Partial<Pick<Booking, "status" | "payment" | "price" | "pendingPrice" | "documentState" | "changeNote">>;
 
 function nextState(order: Booking, action: string, newPrice?: number): OrderChange | undefined {
   const { status, payment, kind } = order;
   const flight = kind === "flight";
   const withSupplier = kind === "tour" || kind === "bus";
   switch (action) {
+    case "document_issue": if (status==="confirmed" && order.documentState!=="issued" && (!flight || payment==="paid")) return {documentState:"issued"}; break;
+    case "document_withdraw": if (order.documentState==="issued") return {documentState:"withdrawn"}; break;
     case "supplier_confirm": if (withSupplier && status === "pending") return { status: "confirmed" }; break;
     case "supplier_reject": if (withSupplier && status === "pending") return { status: "rejected" }; break;
     case "supplier_price": if (withSupplier && status === "pending" && newPrice && newPrice !== order.price) return { status: "price_changed", pendingPrice: newPrice }; break;
@@ -147,8 +149,8 @@ function nextState(order: Booking, action: string, newPrice?: number): OrderChan
   }
 }
 
-export async function changeBooking(token: string, action: string, newPrice?: number) {
-  const staffAction = ["supplier_confirm", "supplier_reject", "supplier_price", "pay", "delay", "decline", "refund_confirm"].includes(action);
+export async function changeBooking(token: string, action: string, newPrice?: number, note = "") {
+  const staffAction = ["document_issue", "document_withdraw", "supplier_confirm", "supplier_reject", "supplier_price", "pay", "delay", "decline", "refund_confirm"].includes(action);
   if (staffAction) await requireAdmin();
   if (action === "confirm_price" && (await getSiteUser())?.role === "admin") throw new StageError("Новую стоимость должен подтвердить агент.", 403);
   const order = await visibleBooking(token);
@@ -160,12 +162,23 @@ export async function changeBooking(token: string, action: string, newPrice?: nu
       (action === "refund_confirm" && order.payment === "refunded")) return;
     throw new StageError("Это действие недоступно для текущего статуса. Обновите страницу.", 409);
   }
+  if (action==="request_change") {
+    if (note.length<5) throw new StageError("Опишите, что нужно изменить в заказе.");
+    change.changeNote=note;
+    change.documentState="waiting";
+  }
+  if (change.status==="cancelled" || change.status==="rejected") change.documentState="withdrawn";
+  if (change.status==="confirmed" || (order.kind==="flight" && change.payment==="paid")) change.documentState="issued";
   const db = getDb();
   const result = await db.update(reservations).set({ ...change, updatedAt: new Date().toISOString() }).where(and(
     eq(reservations.token, token), eq(reservations.status, order.status), eq(reservations.payment, order.payment), eq(reservations.updatedAt, order.updatedAt),
   )).returning({ reference: reservations.reference });
   if (!result.length) throw new StageError("Статус изменился. Обновите страницу.", 409);
-  await audit(await visitScope(), order.reference, action);
+  const actor = await visitScope();
+  await audit(actor, order.reference, action==="request_change" ? "Запрошено изменение · "+note : action==="supplier_price" ? "Предложен новый итог · "+newPrice+" BYN" : action);
+  if (change.documentState && change.documentState !== order.documentState && !action.startsWith("document_")) {
+    await audit(actor,order.reference,"Документы · "+documentLabels[change.documentState]);
+  }
 }
 
 export async function setPaymentDue(token: string, dueAt: string | null) {
@@ -186,3 +199,5 @@ export const paymentLabels: Record<Booking["payment"], string> = {
   none: "Расчёт после подтверждения", unpaid: "Ожидает оплаты", processing: "Платёж обрабатывается", declined: "Платёж отклонён",
   paid: "Оплачено", refund_requested: "Возврат запрошен", refunded: "Возвращено",
 };
+
+export const documentLabels = {waiting:"Ожидают выдачи",issued:"Готовы",withdrawn:"Отозваны"};

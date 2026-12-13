@@ -8,7 +8,7 @@ export default async function Document({params,searchParams}: {params:Promise<{t
   const { token } = await params;
   const order = await visibleBooking(token);
   const invoice = (await searchParams).kind === "invoice";
-  if (!order || order.status !== "confirmed" || (invoice && !order.agencyId) ||
+  if (!order || (!invoice && order.documentState !== "issued") || order.status !== "confirmed" || (invoice && !order.agencyId) ||
     (!invoice && order.kind === "flight" && !["paid", "refund_requested"].includes(order.payment))) notFound();
   const title = invoice ? "Счёт на оплату" : order.kind === "flight" ? "Маршрут-квитанция" : "Ваучер";
   return <div className="container inner-page print-area"><a className="back-link print-hide" href={`/orders/${token}`}>К заказу</a><h1>{title}</h1>

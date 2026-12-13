@@ -34,13 +34,14 @@ export function SiteHeader() {
   );
 }
 
-export function SiteFooter() {
+export function SiteFooter({pages}:{pages:{title:string;slug:string}[]}) {
   return (
     <footer className="site-footer">
       <div className="container footer-inner">
         <Brand />
         <nav aria-label="Информация">
           <a href="/about">О компании</a><a href="/promotions">Акции</a>
+          {pages.map(page=><a href={"/info/"+page.slug} key={page.slug}>{page.title}</a>)}
           <a href="/reviews">Отзывы</a><a href="/contacts">Контакты</a><a href="/privacy">Данные на стенде</a>
         </nav>
         <p>Тестовый стенд.<br />Предложения и цены демонстрационные.</p>

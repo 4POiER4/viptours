@@ -4,7 +4,7 @@ import { type FormEvent, useState } from "react";
 import { ContactFields, PromoField, useStageSubmission } from "./checkout-tools";
 import { LocationPicker } from "./location-picker";
 import { commonCountries, commonDestinationCities } from "@/lib/locations";
-import { catalogDocuments, catalogVisas, languages, translationQuote, type CatalogSettings } from "@/lib/stage-data";
+import { minskDate,catalogDocuments, catalogVisas, languages, translationQuote, type CatalogSettings } from "@/lib/stage-data";
 import { money } from "@/lib/tours";
 
 function value(form: FormData, key: string) { return String(form.get(key) ?? ""); }
@@ -71,7 +71,7 @@ export function ServiceApplication({ service, catalog, agencyId }: {
         <LocationPicker name="place" label="Направление" placeholder="Город или страна" required
           groups={[{ label: "Страны", items: commonCountries }, { label: "Города и курорты", items: commonDestinationCities, matchCountry: true }]} />
       </div>
-      <div className="two-fields"><label>С<input name="from" type="date" defaultValue="2027-06-14" required /></label><label>По<input name="to" type="date" defaultValue="2027-06-21" required /></label></div>
+      <div className="two-fields"><label>С<input name="from" type="date" min={minskDate()} defaultValue={minskDate(14)} required /></label><label>По<input name="to" type="date" min={minskDate()} defaultValue={minskDate(21)} required /></label></div>
       <div className="two-fields"><label>Взрослые<input name="adults" type="number" min={1} max={6} defaultValue={2} required /></label><label>Дети<input name="children" type="number" min={0} max={4} defaultValue={0} required /></label></div>
       <label>Бюджет на поездку, BYN<input name="budget" type="number" min={0} max={100000} /></label>
       <label>Пожелания<textarea name="notes" maxLength={500} placeholder="Что важно учесть в поездке" rows={3} /></label>

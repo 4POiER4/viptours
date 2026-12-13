@@ -12,7 +12,8 @@ export default async function HotelDetails({ params, searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const hotel = hotels.find((item) => item.slug === slug);
+  const catalog = await readCatalog();
+  const hotel = (catalog.properties ?? hotels).find((item) => item.slug === slug);
   if (!hotel && slug !== hotelRequestSlug) notFound();
 
   const query = toSearchParams(await searchParams);
@@ -24,7 +25,7 @@ export default async function HotelDetails({ params, searchParams }: {
   if (!validHotelSearch(search) || (hotel ? !matchesHotel(hotel, search) : !search.place)) redirect(back);
   const scope = await visitScope();
   if (agency && !await activeAgency(scope, agency)) notFound();
-  const catalog = await readCatalog();
+
   const nightly = hotel ? catalog.hotelPrices?.[hotel.slug] ?? hotel.price : 0;
   const quote = hotelQuote(search, nightly);
 

@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Building2, ChevronLeft, ChevronRight, Compass, Mountain, Waves } from "lucide-react";
-import { cities, type Criteria, defaultCriteria, formats, isDate, queryString, readCriteria } from "@/lib/tours";
+import { startingCriteria,tourPlaces, type Tour, type Criteria, defaultCriteria, formats, isDate, queryString, readCriteria } from "@/lib/tours";
 import { minskDate } from "@/lib/stage-data";
 import { TourDestinationFields } from "./tour-destination-fields";
 
@@ -45,8 +45,9 @@ function Calendar({ from, to, select }: { from: string; to: string; select: (day
   );
 }
 
-export function TripWizard() {
-  const [criteria, setCriteria] = useState<Criteria>(defaultCriteria);
+export function TripWizard({items}:{items:Tour[]}) {
+  const {cities}=tourPlaces(items);
+  const [criteria, setCriteria] = useState<Criteria>(()=>startingCriteria(items));
   const [step, setStep] = useState(0);
   const [error, setError] = useState("");
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -58,13 +59,13 @@ export function TripWizard() {
       if (!saved) return;
       const { criteria: query, step: savedStep } = JSON.parse(saved);
       if (typeof query === "string" && Number.isInteger(savedStep) && savedStep >= 0 && savedStep < steps.length) {
-        const restored = readCriteria(new URLSearchParams(query));
+        const restored = readCriteria(new URLSearchParams(query),items);
         if (restored.from < minskDate()) return;
         const frame = requestAnimationFrame(() => { setCriteria(restored); setStep(savedStep); });
         return () => cancelAnimationFrame(frame);
       }
     } catch { /* Storage is optional for the form to work. */ }
-  }, []);
+  }, [items]);
 
   useEffect(() => {
     if (moveFocus.current) titleRef.current?.focus();
@@ -141,7 +142,7 @@ export function TripWizard() {
           <label>Город вылета или выезда<select value={criteria.city} onChange={(e) => update({ city: e.target.value as Criteria["city"] })}>
             {cities.map((city) => <option key={city}>{city}</option>)}
           </select></label>
-          <TourDestinationFields initial={{ country: criteria.country, destination: criteria.destination }} onChange={update} />
+          <TourDestinationFields items={items} initial={{ country: criteria.country, destination: criteria.destination }} onChange={update} />
         </div>}
         {step === 2 && <div className="date-step">
           <Calendar from={criteria.from} to={criteria.to} select={selectDate} />

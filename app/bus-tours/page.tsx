@@ -1,16 +1,19 @@
+import {readCatalog} from "@/lib/stage-store";
 import { BusFront, CalendarDays, MapPin } from "lucide-react";
 import { LocationPicker } from "@/components/location-picker";
 import { locationSearchKey, uniqueLocations } from "@/lib/locations";
-import { busTours } from "@/lib/stage-data";
+import { busTours as defaultsList } from "@/lib/stage-data";
 import { money, shortDate, toSearchParams } from "@/lib/tours";
 
 export const metadata = { title: "Автобусные туры" };
+export default async function BusResults({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const catalog = await readCatalog();
+  const busTours = catalog.busTrips ?? defaultsList;
 const busCities = uniqueLocations(busTours.map(({ city }) => city));
 const busCountries = uniqueLocations(busTours.map(({ country }) => country));
 const destinations = (route: string) => route.split(" → ").slice(1, -1);
 const busDestinations = uniqueLocations(busTours.flatMap(({ route }) => destinations(route)));
 
-export default async function BusResults({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = Object.fromEntries(toSearchParams(await searchParams));
   const place = locationSearchKey(q.place ?? "");
   const routes = busTours.filter((item) => (!q.city || q.city === item.city) &&

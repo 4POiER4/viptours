@@ -1,3 +1,4 @@
+import { Office } from "@/components/office";
 import { BedDouble, BusFront, Camera, MapPinned, Plane, Sparkles } from "lucide-react";
 import { TripWizard } from "@/components/trip-wizard";
 import { TourCard } from "@/components/tour-card";
@@ -30,7 +31,7 @@ export default async function Home() {
             <p>Сравните предложения по датам, программе и стоимости.</p>
           </div>
         </div>
-        <TripWizard />
+        <TripWizard items={catalog.packages ?? tours} />
       </section>
       <section className="site-line" aria-label="Об агентстве"><a href="/promotions">Акции и промокоды</a><a href="/reviews">Отзывы</a><a href="/contacts">Контакты</a></section>
       <nav className="quick-links" aria-label="Другие услуги">
@@ -45,7 +46,7 @@ export default async function Home() {
           <a className="text-link" href="/tours">Все параметры поиска</a>
         </div>
         <div className="tour-grid">
-          {[tours[0], tours[3], tours[4]].map((tour) => <TourCard key={tour.slug} tour={tour} adults={2} childCount={0} />)}
+          {(catalog.packages?.slice(0,3) ?? [tours[0], tours[3], tours[4]]).map((tour) => <TourCard key={tour.slug} tour={tour} adults={2} childCount={0} />)}
         </div>
       </section>
       <section className="home-info" aria-label="Полезная информация">
@@ -57,7 +58,7 @@ export default async function Home() {
         </article>
         <article className="panel service-copy">
           <p className="section-kicker">Контакты</p><h2>Связаться с нами</h2>
-          <p className="dialog-log">{catalog.contacts}</p><a className="text-link" href="/contacts/feedback">Написать менеджеру</a>
+          <Office catalog={catalog} /><a className="text-link" href="/contacts/feedback">Написать менеджеру</a>
         </article>
       </section>
       <section className="destination-section">

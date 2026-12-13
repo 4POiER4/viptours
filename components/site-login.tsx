@@ -25,7 +25,7 @@ export function SiteLogin({ role, next, secondFactor = false }: { role: "admin" 
   return <form className="panel stage-form" onSubmit={submit}>
     <label>{role === "admin" ? "Логин администратора" : "Рабочий email"}<input name="email" type="email" autoComplete="username" required maxLength={120} /></label>
     <label>Пароль<input name="password" type="password" autoComplete="current-password" required maxLength={200} /></label>
-    {secondFactor && <label>Код из приложения-аутентификатора<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>}
+    {role==="admin" && <label>Код из приложения-аутентификатора{!secondFactor && " (если подключён)"}<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required={secondFactor} /></label>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <button className="button button-primary" disabled={busy} type="submit">{busy ? "Входим…" : "Войти"}</button>
   </form>;

@@ -6,11 +6,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { agencies, agencyMembers, siteAccounts, siteLoginLimits, siteSessions } from "@/db/schema";
+import { agencies, agencyMembers, staffAccounts, siteAccounts, siteLoginLimits, siteSessions } from "@/db/schema";
 import { StageError } from "./stage-error";
 
 type Role = "admin" | "agent";
-export type SiteUser = { userId: string; email: string; role: Role };
+export type SiteUser = { userId: string; email: string; role: Role | "editor" | "analyst" };
 export const catalogScope = "viptours-docker";
 const sessionSeconds = 8 * 60 * 60;
 const sessionName = "viptours_session";
@@ -73,7 +73,7 @@ export async function limitAttempt(request: Request, action: string, email?: str
   }
 }
 
-async function checkAdminCode(secret: string, code: string) {
+export async function checkAdminCode(secret: string, code: string) {
   if (!/^\d{6}$/.test(code)) return false;
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret].map((letter) => alphabet.indexOf(letter).toString(2).padStart(5, "0")).join("");
@@ -109,6 +109,12 @@ export async function signIn(request: Request, role: Role, email: string, passwo
   if (role === "admin") {
     const admin = adminSettings();
     if (!admin) throw new StageError("Вход администратора ещё не настроен.", 503);
+    if (email !== admin.email) {
+      const account = await getDb().query.staffAccounts.findFirst({where:eq(staffAccounts.email,email)});
+      if (!await verifyPassword(password,account?.password) || !account?.active || !account.totp) throw new StageError("Проверьте логин и пароль.",401);
+      if (!await checkAdminCode(account.totp,code)) throw new StageError("Введите код из приложения-аутентификатора.",401);
+      return createSession(role,"staff:"+account.id);
+    }
     const correct = timingSafeEqual(Buffer.from(tokenHash(admin.password), "hex"), Buffer.from(tokenHash(password), "hex"));
     if (admin.email !== email || !correct) throw new StageError("Проверьте логин и пароль.", 401);
     if (admin.totp && !await checkAdminCode(admin.totp, code)) throw new StageError("Проверьте одноразовый код.", 401);
@@ -149,6 +155,10 @@ export const getSiteUser = cache(async (): Promise<SiteUser | null> => {
   if (!session) return null;
   if (session.role === "admin") {
     const admin = adminSettings();
+    if (admin && session.accountId.startsWith("staff:")) {
+      const member = await db.query.staffAccounts.findFirst({where:and(eq(staffAccounts.id,session.accountId.slice(6)),eq(staffAccounts.active,true))});
+      return member?.totp ? {userId:session.accountId,email:member.email,role:member.role} : null;
+    }
     return admin?.id === session.accountId ? { userId: catalogScope, email: admin.email, role: "admin" } : null;
   }
   const account = await db.query.siteAccounts.findFirst({ where: eq(siteAccounts.id, session.accountId), columns: { id: true, email: true } });
@@ -168,11 +178,22 @@ export function safeReturn(value: string | undefined, role: Role) {
 export async function requireRole(role: Role, returnTo: string) {
   const user = await getSiteUser();
   if (user?.role === role) return user;
+  if (role==="admin" && user && (user.role==="editor" || user.role==="analyst")) {
+    const allowed = user.role==="editor" ? ["/admin/content","/admin/agents"] : ["/admin/reports"];
+    if (allowed.includes(returnTo.split("?")[0])) return user;
+    redirect(allowed[0]);
+  }
   redirect(`${role === "admin" ? "/admin/login" : "/agents/login"}?next=${encodeURIComponent(safeReturn(returnTo, role))}`);
 }
 
 export async function requireAdmin() {
   const user = await getSiteUser();
   if (user?.role !== "admin") throw new StageError("Для этого действия нужен доступ сотрудника VIP TOURS.", user ? 403 : 401);
+  return user;
+}
+
+export async function requireEditor() {
+  const user=await getSiteUser();
+  if (!user || (user.role!=="admin" && user.role!=="editor")) throw new StageError("Нужны права редактора.",user ? 403 : 401);
   return user;
 }

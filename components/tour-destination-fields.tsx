@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { countries, tourDestinations, type Criteria } from "@/lib/tours";
+import { tourPlaces, type Tour, tourDestinations, type Criteria } from "@/lib/tours";
 
 type Destination = Pick<Criteria, "country" | "destination">;
 
-export function TourDestinationFields({ initial, onChange }: { initial: Destination; onChange?: (value: Destination) => void }) {
+export function TourDestinationFields({ items, initial, onChange }: { items:Tour[]; initial: Destination; onChange?: (value: Destination) => void }) {
   const [values, setValues] = useState(initial);
   const { country, destination } = onChange ? initial : values;
-  const options = tourDestinations(country);
+  const {countries}=tourPlaces(items);
+  const options = tourDestinations(country,items);
   const update = onChange ?? setValues;
 
   return <>

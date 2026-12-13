@@ -36,6 +36,13 @@ export type VisaOption = (typeof visaOptions)[number];
 export type TranslationDocument = (typeof documents)[number];
 
 export type CatalogSettings = {
+  packages?:import("./tours").Tour[];
+  properties?:import("./hotels").Hotel[];
+  busTrips?:(typeof busTours[number] & {capacity?:number})[];
+  articles?:{id:string;slug:string;title:string;body:string;published:boolean}[];
+  phone?:string;
+  email?:string;
+  officeHours?:string;
   chatDelay?: number;
   reviews?: {id:string;author:string;message:string}[];
   excursionList?: typeof excursions;
@@ -57,7 +64,9 @@ export type CatalogSettings = {
 
 export const baseCatalog: CatalogSettings = {
   banner: "", about: "VIP TOURS Travel — туры, экскурсии и индивидуальные поездки из Беларуси.",
-  contacts: "Чтобы связаться с менеджером, оставьте заявку. На стенде обращение сохраняется как тестовое.",
+  contacts: "Минск, ул. Короля, 4, офис 6",
+  phone:"+375 29 607 20 13", email:"office@vip365.by",
+  officeHours:"Пн–пт 09:00–18:00 · Сб–вс 10:00–17:00",
   visaPrices: {}, translationPrices: {}, excursionPrices: {}, excursionSeats: {}, excursionDates: {},
   flightMarkup: 15,
 };
@@ -65,6 +74,7 @@ export const baseCatalog: CatalogSettings = {
 export type Coupon = {
   code: string;
   active: boolean;
+  paused?: boolean;
   audience: "all" | "public" | "agent";
   agencyId: string;
   mode: "percent" | "fixed";
@@ -112,8 +122,8 @@ export function translationQuote(items: Record<string, number>, rush: boolean, c
   });
 }
 
-export function minskDate() {
-  return new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+export function minskDate(offset=0) {
+  return new Date(Date.now() + 3 * 3600000 + offset*86400000).toISOString().slice(0, 10);
 }
 
 export function catalogExcursions(catalog:CatalogSettings) {

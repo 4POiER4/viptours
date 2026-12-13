@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: { default: "VIP TOURS Travel — Подбор тура", template: "%s · VIP TOURS Travel" },
   description: "Подбор путешествия из Минска по формату отдыха, направлению, датам и бюджету.",
-  robots: { index: false, follow: false },
+
   icons: { icon: { url: "/images/logo.webp", type: "image/webp" } },
 };
 
@@ -18,15 +18,15 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { chatDelay = 18 } = await readCatalog();
+  const { chatDelay = 18,packages,busTrips,articles } = await readCatalog();
   return (
     <html lang="ru">
       <body>
         <a className="skip-link" href="#content">К содержанию</a>
         <SiteHeader />
         <main id="content">{children}</main>
-        <TravelChat delay={chatDelay} />
-        <SiteFooter />
+        <TravelChat packages={packages} busTrips={busTrips} delay={chatDelay} />
+        <SiteFooter pages={(articles??[]).filter(p=>p.published).map(({title,slug})=>({title,slug}))} />
       </body>
     </html>
   );

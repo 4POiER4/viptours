@@ -8,7 +8,7 @@ export const hotelMeals = {
   all: "Всё включено",
 };
 
-type Hotel = {
+export type Hotel = {
   slug: string;
   name: string;
   city: string;

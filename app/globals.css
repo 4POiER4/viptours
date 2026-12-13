@@ -415,3 +415,20 @@ label > input[type=file] { padding-block: .42rem; }
 .confirmation { padding:2rem; color:var(--ink); width:min(28rem, calc(100vw - 2rem)); border:0; border-radius:1rem; }
 .confirmation p { margin-block:1rem; }
 .confirmation::backdrop { background:#30132880; }
+
+.office-details { display:grid; gap:.68rem; margin:1.2rem 0; }
+.office-details > :is(a,span) { display:flex; gap:.7rem; align-items:center; white-space:pre-line; }
+.office-details svg { color:var(--accent); }
+.office-details a.text-link { margin:0; display:flex; }
+
+.inventory details {border-block-start:1px solid #dce5d2;padding:14px 0}
+.inventory summary {cursor:pointer;font-weight:700}
+.inventory-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin:18px 0}
+.inventory-grid .wide {grid-column:1/-1}
+.inventory-grid :is(label,input,select,textarea) {min-width:0;width:100%}
+
+.chat-panel[hidden]{display:none}
+.live-chat{border-top:1px solid var(--line);margin-top:.7rem;padding-top:.7rem;display:grid;gap:.6rem;overflow-wrap:anywhere}
+.live-chat .text-link{display:block;margin-block:.6rem}
+.chat-form .chat-consent{display:block;font-weight:400;font-size:.86rem}
+.chat-form .chat-consent input{display:inline;width:auto;min-height:auto}

@@ -66,6 +66,8 @@ export const reservations = sqliteTable("stage_reservations", {
   price: integer("price").notNull(),
   promo: text("promo"),
   discount: integer("discount").notNull().default(0),
+  documentState: text("document_state",{enum:["waiting","issued","withdrawn"]}).notNull().default("waiting"),
+  changeNote: text("change_note").notNull().default(""),
   pendingPrice: integer("pending_price"),
   dueAt: text("due_at"),
   status: text("status", { enum: ["pending", "price_changed", "confirmed", "rejected", "cancelled"] }).notNull(),
@@ -130,4 +132,40 @@ export const agencyInvitations = sqliteTable("site_agency_invitations", {
   memberId: text("member_id").primaryKey().references(() => agencyMembers.id, { onDelete: "cascade" }),
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: integer("expires_at").notNull(),
+});
+
+export const staffAccounts = sqliteTable("staff_accounts", {
+  id:text("id").primaryKey(),
+  email:text("email").notNull().unique(),
+  password:text("password").notNull(),
+  role:text("role",{enum:["editor","analyst"]}).notNull(),
+  active:integer("active",{mode:"boolean"}).notNull().default(true),
+  totp:text("totp").notNull(),
+});
+
+export const revisions = sqliteTable("content_revisions", {
+  id:text("id").primaryKey(),
+  section:text("section").notNull(),
+  author:text("author").notNull(),
+  before:text("before").notNull(),
+  after:text("after").notNull(),
+  createdAt:text("created_at").notNull(),
+});
+
+export const inbox = sqliteTable("channel_messages", {
+  id:text("id").primaryKey(),
+  channel:text("channel").notNull(),
+  conversation:text("conversation").notNull(),
+  body:text("body").notNull(),
+  state:text("state").notNull().default("new"),
+  createdAt:text("created_at").notNull(),
+},t => [index("conversation_history").on(t.conversation,t.createdAt)]);
+
+export const notifications = sqliteTable("notification_jobs", {
+  id:text("id").primaryKey(),
+  channel:text("channel").notNull(),
+  message:text("message").notNull(),
+  state:text("state").notNull().default("pending"),
+  attempts:integer("attempts").notNull().default(0),
+  nextAt:integer("next_at").notNull().default(0),
 });

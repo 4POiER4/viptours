@@ -6,13 +6,15 @@ import { postStage } from "./checkout-tools";
 export function OrderActions({ token, actions }: { token: string; actions: { key: string; label: string; primary?: boolean }[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [note,setNote] = useState("");
   async function change(action: string) {
     setBusy(true);
     setError("");
-    try { await postStage(`/api/bookings/${token}`, { action }); window.location.reload(); }
+    try { await postStage(`/api/bookings/${token}`, { action,note:action==="request_change" ? note : undefined }); window.location.reload(); }
     catch (err) { setError(err instanceof Error ? err.message : "Стенд не сохранил статус."); setBusy(false); }
   }
   return <>{actions.length > 0 && <div className="order-actions">
+    {actions.some(item=>item.key==="request_change") && <label className="full-width">Что изменить в заказе<textarea maxLength={500} rows={2} placeholder="Опишите пожелания без паспортных данных" value={note} onChange={event=>setNote(event.target.value)} /></label>}
     {actions.map(({ key, label, primary }) => <button key={key} className={`button ${primary ? "button-primary" : "button-outline"}`} disabled={busy} onClick={() => change(key)}>{label}</button>)}
   </div>}{error && <p className="form-error" role="alert">{error}</p>}</>;
 }

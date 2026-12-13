@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title:"Отчёты и источники" };
 
 export default async function Reports({searchParams}:{searchParams:Promise<{from?:string;to?:string}>}) {
-  await requireRole("admin","/admin/reports");
+  const user = await requireRole("admin","/admin/reports");
   const query = await searchParams;
   const from = typeof query.from === "string" && isDate(query.from) ? query.from : "";
   const to = typeof query.to === "string" && isDate(query.to) ? query.to : "";
@@ -28,7 +28,7 @@ export default async function Reports({searchParams}:{searchParams:Promise<{from
       WHERE promo IS NOT NULL GROUP BY promo ORDER BY amount DESC`),
   ]);
   const total = (key:"leads"|"orders"|"paid"|"fee"|"refunded") => groups.reduce((sum,row) => sum + row[key],0);
-  return <div className="container inner-page"><a className="back-link" href="/admin">Управление сайтом</a>
+  return <div className="container inner-page">{user.role==="admin" ? <a className="back-link" href="/admin">Управление сайтом</a> : <form className="order-actions" method="post" action="/api/auth/logout?area=admin"><strong>{user.email}</strong><button className="button button-outline">Выйти</button></form>}
     <h1>Отчёты и источники</h1>
     <p className="page-intro">По дате создания заказа, время Минска. Суммы учитывают текущий статус оплаты.</p>
     <form className="order-actions" method="get">

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Thanks } from "@/components/thanks";
 import { CircleCheck } from "lucide-react";
 import { getDb } from "@/db";
-import { tourRequests } from "@/db/schema";
+import { auditEvents, tourRequests } from "@/db/schema";
 import { duration, groupSize, money, shortDate } from "@/lib/tours";
 import { activeAgency, visitScope } from "@/lib/stage-store";
 import { requestStatusLabels } from "@/lib/stage-data";
@@ -18,10 +18,11 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
 
   const request = await getDb().query.tourRequests.findFirst({
     where: eq(tourRequests.statusToken, token),
-    columns: { reference: true, tourName: true, destination: true, departure: true, nights: true, adults: true, children: true, totalByn: true, service: true, details: true, discount: true, agencyId: true, status: true },
+    columns: { createdAt:true, reference: true, tourName: true, destination: true, departure: true, nights: true, adults: true, children: true, totalByn: true, service: true, details: true, discount: true, agencyId: true, status: true },
   });
   if (!request) notFound();
   if (request.agencyId && !await activeAgency(await visitScope(), request.agencyId)) notFound();
+  const history=await getDb().query.auditEvents.findMany({where:eq(auditEvents.entity,request.reference),orderBy:desc(auditEvents.createdAt)});
   const consultation = request.service === "visa" || request.service === "translation";
   const trip = ["tour", "bus", "custom", "hotel"].includes(request.service);
   const flight = request.service === "flight";
@@ -47,6 +48,10 @@ export default async function RequestStatus({ params }: { params: Promise<{ toke
           {(request.totalByn > 0 || request.discount > 0) && <div><dt>Предварительная стоимость</dt><dd>{money(request.totalByn)}</dd></div>}
           {request.details && request.service !== "feedback" && <div><dt>Детали</dt><dd>{request.details}</dd></div>}
         </dl>
+        <details className="record-history"><summary>История заявки</summary>
+          <ul className="quote-lines">{[...history,{id:"new",event:"Заявка принята",createdAt:request.createdAt}].map(event =>
+            <li key={event.id}><strong>{event.event.replace(request.reference+" · ","")}</strong><small>{new Date(event.createdAt).toLocaleString("ru-RU",{timeZone:"Europe/Minsk"})}</small></li>)}</ul>
+        </details>
         {request.agencyId ? <a className="button button-primary" href={`/agents/orders?agency=${request.agencyId}`}>К заказам агентства</a> : <a className="button button-primary" href="/">Вернуться к подбору</a>}
       </section>
     </div>

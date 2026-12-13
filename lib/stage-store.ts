@@ -90,6 +90,7 @@ export function promoQuote(catalog: CatalogSettings, rawCode: string, service: s
   const coupons = activeCouponList(catalog);
   const coupon = Object.hasOwn(coupons, code) ? coupons[code] : undefined;
   const today = minskDate();
+  if (coupon?.paused) throw new StageError("Действие промокода временно приостановлено.");
   if (!coupon?.active) throw new StageError("Промокод не найден или отключён.");
   if (coupon.starts > today || coupon.ends < today) throw new StageError("Промокод сейчас не действует.");
   if ((coupon.audience === "agent" && !agencyId) || (coupon.audience === "public" && agencyId) || (coupon.agencyId && coupon.agencyId !== agencyId)) {
@@ -117,7 +118,7 @@ export function checkTotal(input: unknown, total: number) {
 export async function visiblePromos(catalog:CatalogSettings, agencyId?:string) {
   const today = minskDate();
   const available = Object.values(activeCouponList(catalog)).filter(item =>
-    item.active && item.starts <= today && item.ends >= today &&
+    item.active && !item.paused && item.starts <= today && item.ends >= today &&
     (item.audience === "all" || item.audience === (agencyId ? "agent" : "public")) &&
     (!item.agencyId || item.agencyId === agencyId));
   if (!available.length) return [];

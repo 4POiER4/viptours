@@ -3,16 +3,16 @@ import { notFound } from "next/navigation";
 import { CalendarDays, Check, Clock3, MapPin, UsersRound } from "lucide-react";
 import { RequestForm } from "@/components/request-form";
 import { BookingForm } from "@/components/booking-form";
-import { activeAgency, visitScope } from "@/lib/stage-store";
+import { activeAgency, visitScope, readCatalog } from "@/lib/stage-store";
 import { duration, getTour, groupSize, money, readCriteria, shortDate, toSearchParams, totalPrice } from "@/lib/tours";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const tour = getTour((await params).slug);
+  const tour = getTour((await params).slug,(await readCatalog()).packages);
   return { title: tour?.name ?? "Тур" };
 }
 
 export default async function TourPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const tour = getTour((await params).slug);
+  const tour = getTour((await params).slug,(await readCatalog()).packages);
   if (!tour) notFound();
   const query = toSearchParams(await searchParams);
   const agencyId = query.get("agency");
@@ -34,7 +34,7 @@ export default async function TourPage({ params, searchParams }: { params: Promi
           <p className="line-icon"><MapPin size={18} />{tour.place}</p>
           <h1>{tour.name}</h1>
           <p className="offer-summary">{tour.summary}</p>
-          {tour.hotel && <p className="page-intro">{tour.hotel} · рейтинг {tour.rating?.toLocaleString("ru-RU")} / 5</p>}
+          {tour.hotel && <p className="page-intro">{tour.hotel}{tour.rating!==undefined&&" · рейтинг "+tour.rating.toLocaleString("ru-RU")+" / 5"}</p>}
           <div className="search-summary">
             <span><CalendarDays size={17} />{shortDate(tour.departure)}</span>
             <span><Clock3 size={17} />{duration(tour.nights)}</span>
@@ -49,7 +49,7 @@ export default async function TourPage({ params, searchParams }: { params: Promi
           <p className="line-icon"><MapPin size={17} />Из г. {tour.city}</p>
           <p className="offer-price">{money(price)}</p>
           <p className="muted">За поездку · демонстрационная цена</p>
-          <RequestForm tourSlug={tour.slug} adults={adults} childCount={children} />
+          <RequestForm expectedDate={tour.departure} expectedTotal={price} tourSlug={tour.slug} adults={adults} childCount={children} />
         </aside>}
       </div>
     </div>

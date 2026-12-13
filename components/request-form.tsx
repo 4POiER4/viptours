@@ -3,12 +3,12 @@
 import { type FormEvent, useState } from "react";
 import { ContactFields, PromoField, useStageSubmission } from "./checkout-tools";
 
-export function RequestForm({ tourSlug, adults, childCount: children, service = "tour", agencyId }: {
-  tourSlug: string; adults: number; childCount: number; service?: "tour" | "bus"; agencyId?: string;
+export function RequestForm({ expectedDate, expectedTotal, tourSlug, adults, childCount: children, service = "tour", agencyId }: {
+  expectedDate:string;expectedTotal:number;tourSlug: string; adults: number; childCount: number; service?: "tour" | "bus"; agencyId?: string;
 }) {
   const { busy, error, submit } = useStageSubmission("/api/requests");
   const [promo, setPromo] = useState("");
-  const selection = { service, offer: tourSlug, adults, children, agencyId };
+  const selection = { expectedDate, expectedTotal, service, offer: tourSlug, adults, children, agencyId };
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

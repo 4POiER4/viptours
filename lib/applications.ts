@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
 import { busTours, minskDate, catalogVisas, languages, translationQuote, type CatalogSettings } from "./stage-data";
 import { checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
-import { getTour, isDate, shortDate, totalPrice } from "./tours";
+import { tours, getTour, isDate, shortDate, totalPrice } from "./tours";
 import { hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchSchema, hotels, matchesHotel, validHotelSearch } from "./hotels";
 import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
 import { flightEstimate, flightEstimateId } from "./flight-estimate";
@@ -23,8 +23,8 @@ const date = z.string().refine(isDate, "Укажите дату в календ�
 const promo = z.string().trim().max(30).default("");
 
 const applicationOptions = [
-  z.object({ service: z.literal("tour"), offer: short, adults, children, promo }),
-  z.object({ service: z.literal("bus"), offer: short, adults, children, promo }),
+  z.object({ service: z.literal("tour"), offer: short, expectedDate:date.optional(), expectedTotal:z.number().int().optional(), adults, children, promo }),
+  z.object({ service: z.literal("bus"), offer: short, expectedDate:date.optional(), expectedTotal:z.number().int().optional(), adults, children, promo }),
   hotelSearchSchema.extend({ service: z.literal("hotel"), offer: short, expectedTotal: z.number().int().min(0), promo }),
   z.object({ service: z.literal("visa"), offer: short, promo }),
   z.object({ service: z.literal("translation"), from: z.string(), to: z.string(), items: z.record(z.number().int().min(0).max(20)), rush: z.boolean(), certified: z.boolean(), promo }),
@@ -36,21 +36,28 @@ const applicationOptions = [
 const applicationQuote = z.discriminatedUnion("service", [...applicationOptions]);
 type ApplicationQuote = z.infer<typeof applicationQuote>;
 
+function checkOffer(input:{expectedDate?:string;expectedTotal?:number}, date:string,total:number) {
+  if(date<minskDate() || (input.expectedDate && date!==input.expectedDate) || (input.expectedTotal!==undefined && total!==input.expectedTotal))
+    throw new StageError("Стоимость или дата изменились. Обновите страницу и проверьте условия.",409);
+}
+
 async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
   switch (data.service) {
     case "tour": {
-      const tour = getTour(data.offer);
+      const tour = getTour(data.offer,catalog.packages ?? tours);
       if (!tour) throw new StageError("Выбранный тур больше не доступен.", 404);
+      checkOffer(data,tour.departure,totalPrice(tour,data.adults,data.children));
       return { slug: tour.slug, name: tour.name, destination: tour.place, date: tour.departure, nights: tour.nights, adults: data.adults, children: data.children, price: totalPrice(tour, data.adults, data.children), details: "" };
     }
     case "bus": {
-      const offer = busTours.find((item) => item.slug === data.offer);
+      const offer = (catalog.busTrips ?? busTours).find((item) => item.slug === data.offer);
       if (!offer) throw new StageError("Маршрут не найден.", 404);
+      checkOffer(data,offer.date,offer.price*(data.adults+data.children));
       return { slug: offer.slug, name: offer.name, destination: offer.route, date: offer.date, nights: offer.days - 1, adults: data.adults, children: data.children, price: offer.price * (data.adults + data.children), details: "" };
     }
     case "hotel": {
       if (!validHotelSearch(data)) throw new StageError(hotelSearchError);
-      const hotel = hotels.find((item) => item.slug === data.offer);
+      const hotel = (catalog.properties ?? hotels).find((item) => item.slug === data.offer);
       if (hotel ? !matchesHotel(hotel, data) : data.offer !== hotelRequestSlug || !data.place) {
         throw new StageError("Уточните направление или выберите отель заново.");
       }

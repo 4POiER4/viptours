@@ -1,26 +1,28 @@
 import { BedDouble, MapPin } from "lucide-react";
 import { LocationPicker } from "@/components/location-picker";
-import { defaultHotelSearch, hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchParams, hotelSearchQuery, hotels, matchesHotel, validHotelSearch } from "@/lib/hotels";
+import { defaultHotelSearch, hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchParams, hotelSearchQuery, hotels as defaultsList, matchesHotel, validHotelSearch } from "@/lib/hotels";
 import { commonCountries, commonDestinationCities, uniqueLocations } from "@/lib/locations";
 import { readCatalog } from "@/lib/stage-store";
 import { duration, money, shortDate, toSearchParams } from "@/lib/tours";
 
 export const metadata = { title: "Отели" };
 export const dynamic = "force-dynamic";
+export default async function Hotels({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const catalog = await readCatalog();
+  const hotels = catalog.properties ?? defaultsList;
 const hotelLocations = [
   { label: "Страны", items: uniqueLocations([...commonCountries, ...hotels.map((hotel) => hotel.country)]) },
   { label: "Города и курорты", items: uniqueLocations([...commonDestinationCities, ...hotels.map((hotel) => hotel.city)]), matchCountry: true },
   { label: "Отели из каталога", items: uniqueLocations(hotels.map((hotel) => hotel.name)) },
 ];
 
-export default async function Hotels({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = toSearchParams(await searchParams);
   const defaults = defaultHotelSearch();
   const parsed = hotelSearchParams(query, defaults);
   const search = parsed.data ?? defaults;
   const valid = parsed.success && validHotelSearch(search);
   const agency = query.get("agency") ?? "";
-  const catalog = await readCatalog();
+
   const results = valid ? hotels.filter((hotel) => matchesHotel(hotel, search)).map((hotel) => {
     const nightly = catalog.hotelPrices?.[hotel.slug] ?? hotel.price;
     return { hotel, nightly, ...hotelQuote(search, nightly) };

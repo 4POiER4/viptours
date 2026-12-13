@@ -43,6 +43,13 @@
       "when": 1797156569851,
       "tag": "0005_order_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797167409486,
+      "tag": "0006_workflow",
+      "breakpoints": true
     }
   ]
 }

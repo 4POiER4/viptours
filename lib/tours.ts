@@ -1,3 +1,4 @@
+import {minskDate} from "./stage-data";
 import { uniqueLocations } from "./locations";
 
 export const formats = [
@@ -18,8 +19,8 @@ export const cities = ["Минск", "Брест", "Гродно"] as const;
 
 export type Criteria = {
   format: (typeof formats)[number]["value"];
-  country: (typeof countries)[number]["value"];
-  city: (typeof cities)[number];
+  country: string;
+  city: string;
   destination: string;
   from: string;
   to: string;
@@ -38,7 +39,8 @@ export const defaultCriteria: Criteria = {
   minNights: 7, maxNights: 10, adults: 2, children: 0, budget: 5000, hotel: "", meals: "", minRating: 0,
 };
 
-type Tour = {
+export type Tour = {
+  capacity?: number;
   slug: string;
   name: string;
   place: string;
@@ -105,7 +107,13 @@ export const tours: Tour[] = [
   },
 ];
 
-export function tourDestinations(country: Criteria["country"]) {
+export function tourPlaces(items:Tour[]) {
+  const values = new Map<string,string>(countries.map(c=>[c.value,c.label]));
+  for(const item of items) if(!values.has(item.country)) values.set(item.country,item.country);
+  return {countries:Array.from(values,([value,label])=>({value,label})),cities:Array.from(new Set([...cities,...items.map(i=>i.city)]))};
+}
+
+export function tourDestinations(country: string, tours:Tour[]) {
   return uniqueLocations(tours.filter((tour) => country === "any" || tour.country === country).flatMap((tour) => tour.destinations));
 }
 
@@ -121,19 +129,33 @@ function numberParam(value: string | null, fallback: number, min: number, max: n
   return Math.min(max, Math.max(min, number));
 }
 
-export function readCriteria(query: URLSearchParams): Criteria {
+export function startingCriteria(items:Tour[]):Criteria {
+  const available=items.filter(t=>t.departure>=minskDate()&&t.capacity!==0);
+  const first=available.find(t=>t.format==="sea")??available[0];
+  const from=first?.departure??minskDate(14);
+  const to=new Date(Date.parse(from)+7*86400000).toISOString().slice(0,10);
+  if(!first)return {...defaultCriteria,from,to,format:"any",country:"any",budget:0};
+  const format=formats.find(f=>f.value===first.format)!;
+  return {...defaultCriteria,from,to,format:first.format,country:first.country,city:first.city,
+    minNights:Math.min(format.nights[0],first.nights),maxNights:Math.max(format.nights[1],first.nights),
+    budget:first.price*2>5000?0:5000};
+}
+
+export function readCriteria(query: URLSearchParams, items=tours): Criteria {
+  const {countries,cities}=tourPlaces(items);
+  const initial=startingCriteria(items);
   const format = formats.find(({ value }) => value === query.get("format")) ?? formats[3];
   const country = countries.find(({ value }) => value === query.get("country"))?.value ?? format.country;
-  const city = cities.find((value) => value === query.get("city")) ?? defaultCriteria.city;
+  const city = cities.find((value) => value === query.get("city")) ?? initial.city;
   const from = query.get("from") ?? "";
   const to = query.get("to") ?? "";
   const minNights = numberParam(query.get("minNights"), format.nights[0], 0, 30);
   const maxNights = numberParam(query.get("maxNights"), format.nights[1], minNights, 30);
   return {
     format: format.value, country, city,
-    destination: tourDestinations(country).find((value) => value === query.get("destination")) ?? "",
-    from: isDate(from) ? from : defaultCriteria.from,
-    to: isDate(to) ? to : defaultCriteria.to,
+    destination: tourDestinations(country,items).find((value) => value === query.get("destination")) ?? "",
+    from: isDate(from) ? from : initial.from,
+    to: isDate(to) ? to : initial.to,
     minNights, maxNights: Math.max(minNights, maxNights),
     adults: numberParam(query.get("adults"), 2, 1, 6),
     children: numberParam(query.get("children"), 0, 0, 4),
@@ -156,16 +178,16 @@ export function toSearchParams(params: Record<string, string | string[] | undefi
   return query;
 }
 
-export function getTour(slug: string) {
-  return tours.find((tour) => tour.slug === slug);
+export function getTour(slug: string, items=tours) {
+  return items.find((tour) => tour.slug === slug);
 }
 
 export function totalPrice(tour: Tour, adults: number, children: number) {
   return tour.price * adults + tour.childPrice * children;
 }
 
-export function findTours(criteria: Criteria) {
-  return tours.filter((tour) => (
+export function findTours(criteria: Criteria, items=tours) {
+  return items.filter((tour) => (tour.departure>=minskDate() && (tour.capacity??24)>=criteria.adults+criteria.children &&
     (criteria.format === "any" || tour.format === criteria.format) &&
     (criteria.country === "any" || tour.country === criteria.country) &&
     (!criteria.destination || tour.destinations.includes(criteria.destination)) &&

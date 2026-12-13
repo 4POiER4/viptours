@@ -1,19 +1,30 @@
 "use client";
 
 
-import { type FormEvent, useEffect, useState } from "react";
+import { LiveChat } from "./live-chat";
+import { useRef, type FormEvent, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { MessageCircle, X } from "lucide-react";
-import { busTours, minskDate } from "@/lib/stage-data";
-import { countries, defaultCriteria, findTours, money, queryString, shortDate, totalPrice, type Criteria } from "@/lib/tours";
+import { busTours as buses, type CatalogSettings, minskDate } from "@/lib/stage-data";
+import { startingCriteria,tourPlaces, tours, defaultCriteria, findTours, money, queryString, shortDate, totalPrice, type Criteria } from "@/lib/tours";
 
 const services = [
   ["Туры", "tour"], ["Автобусные туры", "bus"], ["Авиабилеты", "/flights"], ["Отели", "/hotels"], ["Экскурсии", "/excursions"],
   ["Визы", "/visas"], ["Переводы", "/translations"], ["Индивидуальный тур", "/custom-travel"],
 ];
 
-export function TravelChat({delay}:{delay:number}) {
+export function TravelChat({delay,packages=tours,busTrips:busTours=buses}:{delay:number} & Pick<CatalogSettings,"packages"|"busTrips">) {
+  const {countries,cities}=tourPlaces(packages);
+  const initial=startingCriteria(packages);
+  const busFrom=busTours.find(t=>t.date>=minskDate())?.date??minskDate(14);
+  const busTo=new Date(Date.parse(busFrom)+14*86400000).toISOString().slice(0,10);
   const path = usePathname();
+  const [live,setLive]=useState(false);
+  const memory=useRef("");
+  function history(){
+    try{return [sessionStorage.getItem("vip-campaign"),sessionStorage.getItem("vip-dialog")||memory.current].filter(Boolean).join("\n").slice(-950);}
+    catch{return memory.current.slice(-950);}
+  }
   const [open, setOpen] = useState(false);
   const [greeting, setGreeting] = useState(false);
   const [mode, setMode] = useState<"tour" | "bus" | "">("");
@@ -44,6 +55,7 @@ export function TravelChat({delay}:{delay:number}) {
   }
 
   function remember(line:string, selected = false) {
+    memory.current=(memory.current+"\n"+line).slice(-1500);
     try {
       const prev = sessionStorage.getItem("vip-dialog") ?? "";
       sessionStorage.setItem("vip-dialog",(prev+"\n"+line).trim().slice(-1500));
@@ -72,24 +84,24 @@ export function TravelChat({delay}:{delay:number}) {
         .map((item) => ({ name: item.name, date: item.date, price: item.price * adults, photo:item.photo, path: `/bus-tours/${item.slug}?adults=${adults}` })));
     } else {
       const criteria: Criteria = { ...defaultCriteria, format:"any", country, city, from, to, adults, budget, minNights:0, maxNights:30 };
-      setMatches(findTours(criteria).slice(0, 5).map((tour) => ({ name: tour.name, photo:tour.image, hotel:tour.hotel, date: tour.departure, price: totalPrice(tour, adults, 0), path:`/tours/${tour.slug}?${queryString(criteria)}` })));
+      setMatches(findTours(criteria,packages).slice(0, 5).map((tour) => ({ name: tour.name, photo:tour.image, hotel:tour.hotel, date: tour.departure, price: totalPrice(tour, adults, 0), path:`/tours/${tour.slug}?${queryString(criteria)}` })));
     }
   }
 
   return <aside className="travel-chat" aria-label="Помощник по подбору">
-    {open && <section className="chat-panel panel" aria-label="Чат VIP TOURS">
+    {<section hidden={!open} className="chat-panel panel" aria-label="Чат VIP TOURS">
       <header><strong>Помощник VIP TOURS</strong><button className="icon-button" type="button" aria-label="Закрыть чат" onClick={dismiss}><X size={18} /></button></header>
-      <p className="chat-greeting">Здравствуйте! Что вас интересует?</p>
+      {!live&&<><p className="chat-greeting">Здравствуйте! Что вас интересует?</p>
       <div className="chat-options">{services.map(([label, target]) => target.startsWith("/")
         ? <a key={target} className="button button-soft" href={target} onClick={()=>follow(label)}>{label}</a>
         : <button key={target} type="button" className={`button ${mode === target ? "button-primary" : "button-soft"}`} onClick={() => { setMode(target as "tour" | "bus"); setMatches(null); }}>{label}</button>)}</div>
       {mode && <form key={mode} className="chat-form" onSubmit={search} onChange={()=>setMatches(null)}>
-        <div className="two-fields"><label>Отправление<select name="city"><option>Минск</option><option>Брест</option><option>Гродно</option></select></label>
-        {mode === "tour" ? <label>Страна<select name="country" defaultValue="turkey">{countries.map(({value,label}) => <option key={value} value={value}>{label}</option>)}</select></label> : <label>Участники<input name="adults" type="number" min={1} max={6} defaultValue={2} required /></label>}</div>
+        <div className="two-fields"><label>Отправление<select name="city" defaultValue={mode==="bus"?busTours[0]?.city:initial.city}>{(mode==="bus"?[...new Set(busTours.map(i=>i.city))]:cities).map(c=><option key={c}>{c}</option>)}</select></label>
+        {mode === "tour" ? <label>Страна<select name="country" defaultValue={initial.country}>{countries.map(({value,label}) => <option key={value} value={value}>{label}</option>)}</select></label> : <label>Участники<input name="adults" type="number" min={1} max={6} defaultValue={2} required /></label>}</div>
         {mode === "bus" && <label>Направление<select name="place"><option value="">Любое</option>
           {[...new Set(busTours.flatMap(item=>item.route.split(" → ").slice(1,-1)))].map(city => <option key={city}>{city}</option>)}
         </select></label>}
-        <div className="two-fields"><label>С<input name="from" type="date" min={minskDate()} defaultValue="2027-06-14" required /></label><label>По<input name="to" type="date" min={minskDate()} defaultValue={mode === "bus" ? "2027-06-30" : "2027-06-21"} required /></label></div>
+        <div className="two-fields"><label>С<input name="from" type="date" min={minskDate()} defaultValue={mode==="bus"?busFrom:initial.from} required /></label><label>По<input name="to" type="date" min={minskDate()} defaultValue={mode==="bus"?busTo:initial.to} required /></label></div>
         <div className="two-fields">{mode === "tour" && <label>Взрослые<input name="adults" type="number" min={1} max={6} defaultValue={2} required /></label>}<label>До, BYN<input name="budget" type="number" min={0} defaultValue={5000} /></label></div>
         <button className="button button-primary" type="submit">Показать варианты</button>
       </form>}
@@ -99,7 +111,9 @@ export function TravelChat({delay}:{delay:number}) {
           <img src={item.photo} alt="" width={68} height={72} />
           <span><strong className="text-link">{item.name}</strong>{item.hotel && <small>{item.hotel}</small>}<small>{shortDate(item.date)} · {money(item.price)}</small></span>
         </a>)}</> : <p className="chat-greeting">Подходящих предложений нет. Измените даты или бюджет.</p>}</div>}
-      <a className="text-link" href="/contacts/feedback" onClick={()=>follow("Передача менеджеру")}>Обратиться к сотруднику</a>
+      </>}
+      <LiveChat live={live} active={open} connect={()=>setLive(true)} back={()=>setLive(false)} history={history} remember={remember} topic={mode==="bus"?"Автобус":mode==="tour"?"Тур":""}/>
+      <a className="text-link" href="/contacts/feedback" onClick={()=>follow("Обратный звонок")}>Заказать обратный звонок</a>
     </section>}
     {greeting && !open && <div className="chat-nudge"><button type="button" onClick={() => { setGreeting(false); setOpen(true); }}>Помочь с подбором?</button><button type="button" aria-label="Закрыть приветствие" onClick={dismiss}><X size={16} /></button></div>}
     <button className="chat-trigger" type="button" aria-expanded={open} aria-label={open ? "Свернуть помощника" : "Помощник VIP TOURS"} onClick={() => open ? dismiss() : setOpen(true)}><MessageCircle size={23} /></button>

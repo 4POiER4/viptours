@@ -3,7 +3,7 @@ import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { agencies, agencyInvitations, agencyMembers, selections, siteAccounts } from "@/db/schema";
-import { getTour } from "./tours";
+import { tours, getTour } from "./tours";
 import { accountEmail, getSiteUser, hashPassword, newPassword, newToken, requireAdmin, tokenHash, verifyPassword } from "./site-auth";
 import { audit, readCatalog, idToken, requestedAgency, requireScope, StageError, validContact } from "./stage-store";
 import { busTours, catalogExcursions, flights, type CatalogSettings } from "./stage-data";
@@ -101,11 +101,11 @@ export async function agencyDocument(id: string, index: number) {
 export function selectionLink(id: string, catalog:CatalogSettings) {
   const [kind, slug] = id.split(":");
   if (kind === "tour") {
-    const tour = getTour(slug);
+    const tour = getTour(slug,catalog.packages ?? tours);
     return tour ? { name: tour.name, path: `/tours/${slug}` } : undefined;
   }
   if (kind === "bus") {
-    const tour = busTours.find((item) => item.slug === slug);
+    const tour = (catalog.busTrips ?? busTours).find((item) => item.slug === slug);
     return tour ? { name: tour.name, path: `/bus-tours/${slug}` } : undefined;
   }
   if (kind === "excursion") {
@@ -117,7 +117,7 @@ export function selectionLink(id: string, catalog:CatalogSettings) {
     return flight ? { name: flight.route+" · "+flight.number, path: `/flights/${slug}?date=2027-06-14` } : undefined;
   }
   if (kind === "hotel") {
-    const hotel = hotels.find((item) => item.slug === slug);
+    const hotel = (catalog.properties ?? hotels).find((item) => item.slug === slug);
     return hotel ? { name: hotel.name, path: `/hotels/${slug}` } : undefined;
   }
 }

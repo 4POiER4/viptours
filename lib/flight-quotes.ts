@@ -16,10 +16,10 @@ export const flightSearchSchema = z.object({
 export type FlightSearch = z.infer<typeof flightSearchSchema>;
 
 export const defaultFlightSearch: FlightSearch = {
-  from: "Минск", to: "Санья", date: "2027-06-14", returnDate: "", passengers: 1, cabin: "economy", time: "any",
+  from: "Минск", to: "Санья", date: minskDate(14), returnDate: "", passengers: 1, cabin: "economy", time: "any",
 };
 
-export function flightSearchParams(query: URLSearchParams, defaults = defaultFlightSearch) {
+export function flightSearchParams(query: URLSearchParams, defaults = {...defaultFlightSearch,date:minskDate(14)}) {
   return flightSearchSchema.safeParse({
     from: query.get("from") ?? defaults.from, to: query.get("to") ?? defaults.to,
     date: query.get("date") ?? defaults.date, returnDate: query.get("returnDate") ?? defaults.returnDate,
