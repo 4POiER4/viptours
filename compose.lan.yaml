@@ -1,0 +1,7 @@
+services:
+  viptours:
+    environment:
+      VIPTOURS_LAN_IP: "${VIPTOURS_LAN_IP:?Set a private IPv4 address}"
+      VIPTOURS_LAN_PORT: "${VIPTOURS_LAN_PORT:-8091}"
+    ports:
+      - "${VIPTOURS_LAN_IP:?Set a private IPv4 address}:${VIPTOURS_LAN_PORT:-8091}:8080"

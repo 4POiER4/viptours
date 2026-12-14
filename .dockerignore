@@ -16,3 +16,5 @@ work
 *.pem
 *.tsbuildinfo
 npm-debug.log*
+LINK.txt
+viptours-image.tar
