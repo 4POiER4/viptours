@@ -1,3 +1,4 @@
+import { browserId } from "@/lib/browser-id";
 import { useEffect, useState } from "react";
 import { work } from "./panels";
 import { getFlow, steps, standard } from "./rules";
@@ -585,7 +586,7 @@ export function Outreach({ state, data, run, busy }: any) {
           const v = form(e),
             plan = {
               ...v,
-              id: crypto.randomUUID(),
+              id: browserId(),
               when: new Date(v.when || Date.now()).toISOString(),
             };
           void run(

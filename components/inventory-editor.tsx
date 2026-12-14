@@ -1,4 +1,5 @@
 "use client";
+import { browserId } from "@/lib/browser-id";
 
 import {useState,type FormEvent} from "react";
 import {busTours, excursionPhotos, type CatalogSettings} from "@/lib/stage-data";
@@ -65,7 +66,7 @@ export function InventoryEditor({section,catalog}:{section:Section;catalog:Catal
       })}</div>
       <button type="button" className="button button-outline" onClick={()=>{if(confirm("Убрать карточку из каталога при следующей публикации?")){setRows(rows.filter(r=>r.slug!==row.slug));setSaved(false);}}}>Убрать из каталога</button>
     </details>)}
-    <button className="button button-outline" disabled={rows.length>=100} type="button" onClick={()=>{setRows([...rows,{slug:crypto.randomUUID()}]);setSaved(false);}}>Добавить карточку</button>
+    <button className="button button-outline" disabled={rows.length>=100} type="button" onClick={()=>{setRows([...rows,{slug:browserId()}]);setSaved(false);}}>Добавить карточку</button>
     {error&&<p role="alert" className="form-error">{error}</p>}{saved&&<p role="status">Изменения опубликованы.</p>}
     <button className="button button-primary" disabled={busy}>Опубликовать изменения</button>
   </form>;

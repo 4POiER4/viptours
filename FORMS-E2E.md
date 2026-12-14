@@ -59,3 +59,22 @@ docker compose -p "$project" down -v
 ```
 
 Ожидаемая последняя строка теста — `PASS 22 unique deals, no page exceptions`. При ошибке окружение останется доступно для диагностики. Завершайте его только с именем временного проекта. Каталог с Playwright находится в системной временной папке. Тестовые предложения и сроки зависят от демоданных.
+
+## Проверка режима LAN без выхода в офисную сеть
+
+На HTTP-адресе с частным IP у Chrome нет встроенной функции `crypto.randomUUID`. Для проверки этого режима используйте параметр `--lan`. Скрипт проверяет отсутствие функции и направляет браузерные запросы с тестовым именем хоста на loopback через временный локальный прокси. Запускать тест на стенде заказчика нельзя.
+
+Ниже приведён отдельный пример для Bash с уже установленными Chrome и Playwright. Если Playwright установлен во временной папке, укажите её `node_modules` в `NODE_PATH`.
+
+```sh
+set -eu
+docker compose -f compose.demo.yaml build
+demo=$(docker run --rm -d -p 127.0.0.1:5210:8080 \
+  -e VIPTOURS_LAN_IP=192.168.56.10 -e VIPTOURS_LAN_PORT=5210 vip-tours-demo:lan)
+trap 'docker stop "$demo"' EXIT
+curl -fsS --retry 30 --retry-delay 3 --retry-all-errors http://127.0.0.1:5210/healthz
+VIPTOURS_TEST_ADMIN_PASSWORD=$(docker exec "$demo" node -e "import('./docker/access.mjs').then(m=>console.log(m.adminAccess().password))")
+export VIPTOURS_TEST_ADMIN_PASSWORD VIPTOURS_DISPOSABLE_DB=yes
+node scripts/forms-e2e.mjs http://127.0.0.1:5210 --lan
+unset VIPTOURS_TEST_ADMIN_PASSWORD VIPTOURS_DISPOSABLE_DB
+```

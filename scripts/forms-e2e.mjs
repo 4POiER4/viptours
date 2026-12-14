@@ -8,11 +8,15 @@ assert(
   url.hostname === "127.0.0.1" &&
     url.protocol === "http:" &&
     url.port &&
-    url.port !== "8080" &&
+    !["8080", "8090", "8091"].includes(url.port) &&
     adminPassword &&
     process.env.VIPTOURS_DISPOSABLE_DB === "yes",
   "Use a disposable local Docker instance on a separate port",
 );
+const lan = process.argv.includes("--lan")
+  ? await (await import("./test-lan-proxy.mjs")).testLanProxy(url.port)
+  : null;
+if (lan) url.hostname = lan.hostname;
 const browser = await chromium.launch({
   channel: process.env.CHROME_CHANNEL || "chrome",
 });
@@ -25,8 +29,12 @@ const errors = [],
   clients = new Map(),
   refs = new Set();
 async function tab() {
-  const p = await browser.newPage({ baseURL: url.origin, locale: "ru-RU" });
-  p.setDefaultTimeout(7500);
+  const p = await browser.newPage({
+    baseURL: url.origin,
+    locale: "ru-RU",
+    proxy: lan?.proxy,
+  });
+  p.setDefaultTimeout(15000);
   p.setDefaultNavigationTimeout(20000);
   p.on("pageerror", (e) => errors.push(e.message.split("\n")[0].slice(0, 100)));
   await p.route("**/*", (route) =>
@@ -79,11 +87,13 @@ async function login(p, admin, email, pass, code) {
   await p.waitForURL((u) => !u.pathname.endsWith("/login"));
 }
 async function crm(ref) {
-  const res = await a.request.get("/api/crm");
-  assert(res.ok());
-  const rows = (await res.json()).records.filter(
-    (r) => r.kind === "deal" && r.data.reference === ref,
-  );
+  const rows = await a.evaluate(async (reference) => {
+    const res = await fetch("/api/crm");
+    if (!res.ok) throw new Error("CRM " + res.status);
+    return (await res.json()).records.filter(
+      (r) => r.kind === "deal" && r.data.reference === reference,
+    );
+  }, ref);
   assert.equal(rows.length, 1);
   return rows[0];
 }
@@ -106,6 +116,7 @@ async function check(p, product, booking, { chat, notes, agency }) {
     assert(deal.data.campaign.includes(id));
   }
   await go(a, "/admin/crm");
+  await a.locator(".loading").waitFor({ state: "hidden", timeout: 20000 });
   await a.getByLabel("Глобальный поиск").fill(ref);
   await a.locator(".search-results button").first().click();
   const dialog = a.locator(".crm-dialog");
@@ -452,12 +463,10 @@ async function logout(p) {
   await p.waitForURL(
     (u) => u.pathname === (p === g ? "/agents" : "/admin/login"),
   );
-  const r = await p.request.get(p === g ? "/agents/cabinet" : "/admin", {
-    maxRedirects: 0,
-  });
-  assert(
-    [302, 303, 307, 308].includes(r.status()),
-    "Logout " + new URL(p.url()).pathname + " " + r.status(),
+  await go(p, p === g ? "/agents/cabinet" : "/admin");
+  assert.equal(
+    new URL(p.url()).pathname,
+    p === g ? "/agents/login" : "/admin/login",
   );
 }
 async function admin() {
@@ -505,6 +514,12 @@ async function admin() {
   );
 }
 try {
+  if (lan) {
+    await go(t, "/");
+    assert.equal(await t.evaluate(() => window.isSecureContext), false);
+    assert.equal(await t.evaluate(() => typeof crypto.randomUUID), "undefined");
+    console.log("LAN HTTP without native randomUUID");
+  }
   await login(a, true, "admin@viptours.test", adminPassword);
   const agency = await agencySetup();
   await go(t, "/");
@@ -534,4 +549,5 @@ try {
   console.log("PASS", refs.size, "unique deals, no page exceptions");
 } finally {
   await browser.close();
+  lan?.close();
 }

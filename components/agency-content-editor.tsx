@@ -1,4 +1,5 @@
 "use client";
+import { browserId } from "@/lib/browser-id";
 
 import { useState, type FormEvent } from "react";
 import { agencyContentLabels, agencyContentSchema, type AgencyContent, type AgencyContentItem } from "@/lib/agency-content";
@@ -21,7 +22,7 @@ export function AgencyContentEditor({ content, revision }: { content: AgencyCont
   }
 
   function addItem() {
-    const id = crypto.randomUUID();
+    const id = browserId();
     update({ items: [...current.items, { id, kind: "material", title: "", description: "", date: "", link: "", published: false }] });
     setOpenId(id);
   }

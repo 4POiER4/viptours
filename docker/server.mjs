@@ -4,6 +4,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { createServer, request } from "node:http";
 import { dailyBackup } from "./backup.mjs";
 import { adminAccess } from "./access.mjs";
+import { lanHost } from "./lan-host.mjs";
+
+const previewHost = lanHost(process.env.VIPTOURS_LAN_IP, process.env.VIPTOURS_LAN_PORT);
 
 const wrangler = ["--import", "./scripts/sites-env.mjs", "./node_modules/wrangler/bin/wrangler.js"];
 const local = ["--local", "--config", "dist/server/wrangler.json", "--persist-to", "/data/wrangler"];
@@ -73,7 +76,7 @@ function proxy(req, res, url) {
 
 const server = createServer(async (req, res) => {
   try {
-    if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(req.headers.host ?? "")) return res.writeHead(400).end();
+    if (req.headers.host !== previewHost && !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(req.headers.host ?? "")) return res.writeHead(400).end();
     const origin = `http://${req.headers.host}`;
     const url = new URL(req.url ?? "/", origin);
     if (url.origin !== origin || (req.headers.origin && req.headers.origin !== origin)) return res.writeHead(403).end();

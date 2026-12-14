@@ -1,4 +1,5 @@
 "use client";
+import { browserId } from "@/lib/browser-id";
 
 import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/tours";
@@ -19,7 +20,7 @@ export function useStageSubmission(endpoint: string) {
   async function submit(data: object) {
     if (pending.current) return;
     const value = JSON.stringify(data);
-    if (attempt.current?.fingerprint !== value) attempt.current = { key: crypto.randomUUID(), fingerprint: value };
+    if (attempt.current?.fingerprint !== value) attempt.current = { key: browserId(), fingerprint: value };
     pending.current = true;
     setBusy(true);
     setError("");

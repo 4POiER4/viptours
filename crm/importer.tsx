@@ -1,3 +1,4 @@
+import { browserId } from "@/lib/browser-id";
 import { useEffect, useState } from "react";
 import { csv } from "./crm-ui";
 import { work, csvRows } from "./panels";
@@ -109,7 +110,7 @@ export function Importer({ load }: { load: () => Promise<unknown> }) {
     });
   }
   async function upload() {
-    const job = batch || crypto.randomUUID();
+    const job = batch || browserId();
     setBatch(job);
     for (let offset = 0; offset < rows.length - 1; offset += 500) {
       await work(
@@ -200,7 +201,7 @@ export function Importer({ load }: { load: () => Promise<unknown> }) {
                       (
                         await work({
                           action: "import",
-                          batch: crypto.randomUUID(),
+                          batch: browserId(),
                           source: source.slice(0, 120),
                           rows: mapped(0, 50),
                           offset: 0,

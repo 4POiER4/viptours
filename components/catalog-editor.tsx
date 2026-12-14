@@ -1,4 +1,5 @@
 "use client";
+import { browserId } from "@/lib/browser-id";
 
 import { useState, type FormEvent } from "react";
 import { contentSections } from "@/lib/catalog-editor";
@@ -17,7 +18,7 @@ function ScheduleFields({ slug, dates }: { slug: string; dates: string[] }) {
       <label>Дата {index + 1}<input type="date" name={`${slug}-dates`} defaultValue={date} required /></label>
       {rows.length > 1 && <button className="button button-outline" type="button" onClick={() => setRows(rows.filter((item) => item.id !== id))}>Убрать дату</button>}
     </div>)}
-    <button className="button button-outline" type="button" disabled={rows.length >= 12} onClick={() => setRows([...rows, { id: crypto.randomUUID(), date: "" }])}>Добавить дату</button>
+    <button className="button button-outline" type="button" disabled={rows.length >= 12} onClick={() => setRows([...rows, { id: browserId(), date: "" }])}>Добавить дату</button>
   </div>;
 }
 
@@ -108,7 +109,7 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
         {item.published&&<a href={"/info/"+item.slug} target="_blank" rel="noopener" className="text-link">Открыть страницу</a>}
         <button type="button" className="text-link" onClick={()=>setArticles(articles.filter(a=>a.id!==item.id))}>Убрать страницу</button>
       </fieldset>)}
-      <button type="button" className="button button-outline" disabled={articles.length>=40} onClick={()=>setArticles([...articles,{id:crypto.randomUUID(),title:"",body:"",slug:"",published:false}])}>Добавить страницу</button>
+      <button type="button" className="button button-outline" disabled={articles.length>=40} onClick={()=>setArticles([...articles,{id:browserId(),title:"",body:"",slug:"",published:false}])}>Добавить страницу</button>
     </>}
     {section === "reviews" && <>
       <p>Публикуйте отзывы с разрешения автора. Первые три появятся на главной.</p>
@@ -117,7 +118,7 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
         <label>Отзыв<textarea name={item.id+"-message"} defaultValue={item.message} minLength={5} maxLength={700} rows={4} required /></label>
         <button type="button" className="text-link" onClick={()=>setReviews(reviews.filter(row => row.id !== item.id))}>Убрать отзыв</button>
       </fieldset>)}
-      <button className="button button-outline" disabled={reviews.length >= 60} type="button" onClick={()=>setReviews([...reviews,{id:crypto.randomUUID(),author:"",message:""}])}>Добавить отзыв</button>
+      <button className="button button-outline" disabled={reviews.length >= 60} type="button" onClick={()=>setReviews([...reviews,{id:browserId(),author:"",message:""}])}>Добавить отзыв</button>
     </>}
     {section === "excursions" && excursions.map((item) => <fieldset className="catalog-item" key={item.slug}>
       <legend>{item.name || "Новая экскурсия"}</legend>
@@ -140,7 +141,7 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
       <button type="button" className="text-link" onClick={()=>setExcursions(excursions.filter(row => row.slug !== item.slug))}>Убрать из каталога</button>
     </fieldset>)}
     {section === "excursions" && <button className="button button-outline" disabled={excursions.length >= 40} type="button" onClick={() => setExcursions([...excursions,{
-      slug:crypto.randomUUID(), name:"",country:"Беларусь",destinations:[],photo:"/images/minsk.webp",program:"",route:"",time:"",language:"Русский",place:"",dates:[""],price:50,seats:10,
+      slug:browserId(), name:"",country:"Беларусь",destinations:[],photo:"/images/minsk.webp",program:"",route:"",time:"",language:"Русский",place:"",dates:[""],price:50,seats:10,
     }])}>Добавить экскурсию</button>}
     {section === "visas" && <>
       {visas.map(({ id, country, type, price: amount }) => <fieldset className="catalog-item" key={id}>
@@ -149,7 +150,7 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
         <label>Цена сопровождения, BYN<input name={id} type="number" min={1} max={100000} defaultValue={amount || ""} required /></label>
         {visas.length > 1 && <button className="text-link" type="button" onClick={() => setVisas(visas.filter((item) => item.id !== id))}>Убрать позицию</button>}
       </fieldset>)}
-      <button className="button button-outline" type="button" onClick={() => setVisas([...visas, { id: crypto.randomUUID(), country: "", type: "", price: 0 }])}>Добавить страну или вид визы</button>
+      <button className="button button-outline" type="button" onClick={() => setVisas([...visas, { id: browserId(), country: "", type: "", price: 0 }])}>Добавить страну или вид визы</button>
     </>}
     {section === "translations" && <>
       {documents.map(({ id, name, unit, price: amount }) => <fieldset className="catalog-item" key={id}>
@@ -158,7 +159,7 @@ export function CatalogEditor({ catalog, section, agencyChoices }: { catalog: Ca
         <label>Тариф, BYN<input name={id} type="number" min={1} max={100000} defaultValue={amount || ""} required /></label>
         {documents.length > 1 && <button className="text-link" type="button" onClick={() => setDocuments(documents.filter((item) => item.id !== id))}>Убрать позицию</button>}
       </fieldset>)}
-      <button className="button button-outline" type="button" onClick={() => setDocuments([...documents, { id: crypto.randomUUID(), name: "", unit: "документ", price: 0 }])}>Добавить документ</button>
+      <button className="button button-outline" type="button" onClick={() => setDocuments([...documents, { id: browserId(), name: "", unit: "документ", price: 0 }])}>Добавить документ</button>
     </>}
     {section === "promotions" && <>
       <label>Выбрать промокод<select value={selected} onChange={(event) => { setSelected(event.target.value); setNotice(""); }}>

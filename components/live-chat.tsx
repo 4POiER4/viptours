@@ -1,4 +1,5 @@
 "use client";
+import { browserId } from "@/lib/browser-id";
 
 import {useEffect,useState,type FormEvent} from "react";
 import type {Answer} from "@/lib/dialog";
@@ -14,10 +15,10 @@ async function chat(payload:object){
 export function LiveChat({live,active,connect,back,remember,history,topic}:{live:boolean;active:boolean;connect:()=>void;back:()=>void;remember:(line:string,selected?:boolean)=>void;history:()=>string;topic:string}){
   const [token]=useState(()=>{
     try{
-      const key=sessionStorage.getItem("vip-live")||crypto.randomUUID();
+      const key=sessionStorage.getItem("vip-live")||browserId();
       sessionStorage.setItem("vip-live",key);
       return key;
-    } catch{return crypto.randomUUID();}
+    } catch{return browserId();}
   });
   const [messages,setMessages]=useState<Message[]>([]);
   const [busy,setBusy]=useState(false);
@@ -37,7 +38,7 @@ export function LiveChat({live,active,connect,back,remember,history,topic}:{live
     setBusy(true);setError("");
     try{
       if(live){
-        const result=await chat({action:"send",body,token,id:crypto.randomUUID(),context:messages.length?"":history(),consent:fields.has("consent")});
+        const result=await chat({action:"send",body,token,id:browserId(),context:messages.length?"":history(),consent:fields.has("consent")});
         setMessages(result.messages);
       }else{
         const result=await chat({action:"ask",body,topic});
