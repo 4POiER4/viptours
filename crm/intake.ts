@@ -1,4 +1,6 @@
+import { z } from "zod";
 import { db, availableEmployees, config } from "./access";
+import { initial, type Rules } from "./rules";
 import { phoneKey } from "./products";
 import { tokenHash } from "@/lib/site-auth";
 
@@ -14,6 +16,7 @@ const categories: Record<string, string> = {
 };
 export type Ad = {
   id: string;
+  format?: string;
   platform: string;
   campaign: string;
   manager: string;
@@ -49,7 +52,20 @@ type Lead = {
 };
 export const webQuery = `SELECT reference,name,contact,tour_name subject,service,destination,departure,adults,children,nights,total_byn amount,source,campaign,agency_id agency,promo,created_at created,details,dialog FROM tour_requests
  UNION ALL SELECT reference,json_extract(travelers,'$[0]'),contact,name,kind,route,departure,participants,0,0,price,source,campaign,agency_id,promo,created_at,fare,'' FROM stage_reservations`;
-export async function syncIntake(ref?: string) {
+const trail = z
+  .array(
+    z.object({
+      campaign: z.string().max(160),
+      at: z.string().datetime(),
+      click: z.string().max(150),
+      qr: z.string().max(80),
+    }),
+  )
+  .max(12);
+export async function syncIntake(
+  ref?: string,
+  touches: z.infer<typeof trail> = [],
+) {
   const d = db();
   const leads = await d
     .prepare(
@@ -72,6 +88,7 @@ export async function syncIntake(ref?: string) {
       )
       .all<{ id: string; workload: number }>()
   ).results;
+  const rules = await config<Rules>("rules", initial);
   const routing = await config<Record<string, string[]>>("routing", {});
   for (const l of leads.results) {
     const company = l.agency
@@ -88,7 +105,7 @@ export async function syncIntake(ref?: string) {
     const number = phoneKey(phone);
     const product = categories[l.service] ?? "Обращения";
     const parts = l.campaign.split(" / ");
-    const ad = ads.find(
+    const choices = ads.filter(
       (a) =>
         a.active &&
         (!a.product || a.product === product) &&
@@ -96,6 +113,7 @@ export async function syncIntake(ref?: string) {
         (!a.end || l.created.slice(0, 10) <= a.end) &&
         (parts.includes("ad=" + a.id) || (a.promo && l.promo === a.promo)),
     );
+    const ad = choices.find((a) => parts.includes("ad=" + a.id)) || choices[0];
     const matches = (
       await d
         .prepare(
@@ -121,14 +139,22 @@ export async function syncIntake(ref?: string) {
     const available = managers
       .filter((m) => !routing[m.id] || routing[m.id].includes(product))
       .sort((a, b) => a.workload - b.workload);
+    const prior = available.find((m) => m.id === existing?.owner);
     const review =
+      (!!byAd &&
+        !!prior &&
+        byAd.id !== prior.id &&
+        rules.conflict === "review") ||
       conflict ||
       (!ad && !!l.campaign) ||
       (!!ad && !byAd) ||
       l.service === "feedback";
     const chosen = review
       ? undefined
-      : byAd || available.find((m) => m.id === existing?.owner) || available[0];
+      : (rules.conflict === "client" ? prior : undefined) ||
+        byAd ||
+        prior ||
+        available[0];
     if (chosen) chosen.workload++;
     const owner = chosen?.id ?? "owner";
     const client = conflict
@@ -147,6 +173,7 @@ export async function syncIntake(ref?: string) {
             : "Сайт");
     const profile = {
       name,
+      lookup: name.toLowerCase(),
       email,
       phone,
       channel: email ? "Email" : "Телефон",
@@ -168,6 +195,27 @@ export async function syncIntake(ref?: string) {
       review: review || !chosen,
       ad: ad?.id ?? "",
       campaign: l.campaign,
+      entryChannel: l.source,
+      creative: ad?.creative || "",
+      format: ad?.format || "",
+      touches: touches.length
+        ? touches
+        : [
+            {
+              at: l.created,
+              campaign: l.campaign || source,
+              click: "",
+              qr: "",
+            },
+          ],
+      confirmedSources: touches
+        .map(
+          (v) =>
+            ads.find((a) => v.campaign.split(" / ").includes("ad=" + a.id))
+              ?.platform,
+        )
+        .filter(Boolean),
+
       promo: l.promo,
       source,
       dialog: l.dialog,
@@ -225,9 +273,21 @@ export async function syncIntake(ref?: string) {
     await d.batch(statements);
   }
 }
-export async function receive(ref: string) {
+export async function receive(ref: string, input?: unknown) {
+  let touches: z.infer<typeof trail> = [];
   try {
-    await syncIntake(ref);
+    if (
+      input &&
+      typeof input === "object" &&
+      "touches" in input &&
+      typeof input.touches === "string"
+    )
+      touches = trail.parse(JSON.parse(input.touches));
+  } catch {
+    /* Unusable tags never block intake. */
+  }
+  try {
+    await syncIntake(ref, touches);
   } catch {
     console.error("CRM sync pending", ref);
   }

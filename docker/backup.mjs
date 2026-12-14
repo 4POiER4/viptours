@@ -58,6 +58,7 @@ export async function dailyBackup() {
   const temp = await mkdtemp(join(root,".partial-"));
   try {
     await snapshot(live,temp);
+    if(await exists("/data/crm-file.key"))await copyFile("/data/crm-file.key",join(temp,"crm-file.key"));
     await rename(temp,join(root,date));
     console.log("VIP TOURS · создана и проверена резервная копия", date);
     const dates = (await readdir(root)).filter(key=>stamp.test(key)).sort();
@@ -72,6 +73,8 @@ async function restore(date) {
   const temp = await mkdtemp(join(dirname(live),".restore-"));
   try {
     await snapshot(join(root,date),temp);
+    const fileKey=join(root,date,"crm-file.key")
+    if(await exists(fileKey))await copyFile(fileKey,"/data/crm-file.key",1)
     await rename(temp,live);
     console.log("VIP TOURS · восстановление проверено",date);
   } finally { await rm(temp,{recursive:true,force:true}); }

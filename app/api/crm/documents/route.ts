@@ -1,6 +1,17 @@
 import { env } from "cloudflare:workers";
 import { employee, ApiError, leadership } from "@/crm/access";
 import { record, error } from "../route";
+async function documentKey() {
+  if (!env.CRM_FILE_KEY)
+    throw new ApiError(503, "Требуется ключ хранилища документов");
+  return crypto.subtle.importKey(
+    "raw",
+    Uint8Array.from(atob(env.CRM_FILE_KEY), (s) => s.charCodeAt(0)),
+    "AES-GCM",
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
 export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
@@ -16,7 +27,32 @@ export async function GET(req: Request) {
     await record(doc.booking, u, "booking");
     const file = await env.BUCKET!.get(id);
     if (!file) throw new ApiError(404, "Файл недоступен");
-    return new Response(file.body, {
+    let body: BodyInit = file.body;
+    if (id.startsWith("enc-")) {
+      const bytes = await file.arrayBuffer();
+      body = await crypto.subtle.decrypt(
+        {
+          name: "AES-GCM",
+          iv: bytes.slice(0, 12),
+          additionalData: new TextEncoder().encode(id),
+        },
+        await documentKey(),
+        bytes.slice(12),
+      );
+    }
+    await env
+      .DB!.prepare("INSERT INTO audit VALUES(?,?,?,?,?,?,?)")
+      .bind(
+        crypto.randomUUID(),
+        doc.booking,
+        u.id,
+        u.name,
+        "Скачивание документа",
+        doc.personal ? "Закрытый документ" : doc.type,
+        new Date().toISOString(),
+      )
+      .run();
+    return new Response(body, {
       headers: {
         "Content-Type": "application/octet-stream",
         "Content-Disposition":
@@ -50,8 +86,17 @@ export async function POST(req: Request) {
       file.size > 10 * 1024 * 1024
     )
       throw new ApiError(400, "Выберите файл до 10 МБ");
-    const id = crypto.randomUUID();
-    await env.BUCKET!.put(id, file.stream());
+    const id = "enc-" + crypto.randomUUID();
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encrypted = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(id) },
+      await documentKey(),
+      await file.arrayBuffer(),
+    );
+    const bytes = new Uint8Array(12 + encrypted.byteLength);
+    bytes.set(iv);
+    bytes.set(new Uint8Array(encrypted), 12);
+    await env.BUCKET!.put(id, bytes);
     try {
       await env.DB!.batch([
         env
@@ -77,7 +122,7 @@ export async function POST(req: Request) {
             r.owner,
             u.name,
             "Документ прикреплён",
-            file.name,
+            f.get("personal") === "true" ? "Закрытый документ" : file.name,
             new Date().toISOString(),
           ),
       ]);

@@ -1,5 +1,7 @@
 declare namespace Cloudflare {
   interface Env {
+    CRM_JOB_SECRET?: string;
+    CRM_FILE_KEY?:string;
     VIPTOURS_EMAIL_TO?: string;
     VIPTOURS_EMAIL_FROM?: string;
     VIPTOURS_RESEND_KEY?: string;

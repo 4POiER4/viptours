@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { reservations } from "@/db/schema";
 import { busTours, catalogExcursions, minskDate, flights, type CatalogSettings } from "./stage-data";
-import { audit, checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, validToken, visitScope } from "./stage-store";
+import { audit, checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, withPersonalCoupon, readCatalog, requestedAgency, StageError, validContact, validToken, visitScope } from "./stage-store";
 import { getSiteUser, requireAdmin } from "./site-auth";
 import { tours, getTour, isDate } from "./tours";
 
@@ -62,7 +62,7 @@ export async function bookingQuote(raw: unknown) {
   const children = data.children ?? 0;
   if (children >= data.participants || (data.kind !== "tour" && (children || data.participants > 9))) throw new StageError("Проверьте состав группы.");
   const price = offer.price * (data.participants - children) + (offer.childPrice ?? 0) * children;
-  return { data, scope, commission: agency?.commission ?? 0, agencyId: agency?.id ?? null, offer, price, coupon: promoQuote(catalog, data.promo, data.kind, price, agency?.id) };
+  return { data, scope, commission: agency?.commission ?? 0, agencyId: agency?.id ?? null, offer, price, coupon: promoQuote(await withPersonalCoupon(catalog,raw,data.promo), data.promo, data.kind, price, agency?.id) };
 }
 
 export async function remainingSeats(offer: string, departure: string, capacity: number, kind: ReservationQuote["kind"] = "excursion") {

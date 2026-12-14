@@ -1,3 +1,4 @@
+import {phoneKey} from "@/crm/products"
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { agencies, agencyMembers, auditEvents, settings } from "@/db/schema";
@@ -128,4 +129,15 @@ export async function visiblePromos(catalog:CatalogSettings, agencyId?:string) {
   ) GROUP BY promo`);
   const used = new Map(counts.map(row => [row.promo,row.used]));
   return available.filter(item => (used.get(item.code) ?? 0) < item.limit);
+}
+
+// Personal codes are never part of a public catalog or list of promotions.
+export async function withPersonalCoupon(catalog:CatalogSettings,raw:unknown,rawCode:string){
+ const code=rawCode.trim().toUpperCase()
+ if(!code.startsWith("VT-P-"))return catalog
+ const row=await getDb().get<{phone:string,email:string,data:string}>(sql`SELECT r.phone,r.email,p.data FROM crm_coupons p JOIN records r ON r.id=p.client WHERE p.code=${code}`)
+ const contact=raw&&typeof raw==="object"&&"contact" in raw&&typeof raw.contact==="string"?raw.contact.trim():""
+ if(!contact)throw new StageError("Введите контакт получателя перед проверкой купона.")
+ if(!row||!(contact.includes("@")?row.email&&row.email===contact.toLowerCase():row.phone&&phoneKey(contact)===row.phone&&validContact(contact)))throw new StageError("Купон не подходит для этого контакта.")
+ return {...catalog,coupons:{...catalog.coupons,[code]:JSON.parse(row.data)}}
 }

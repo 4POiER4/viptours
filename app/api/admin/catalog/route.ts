@@ -19,6 +19,7 @@ export function POST(request: Request) {
     if(parsed.data.section==="properties") update={...data,hotelPrices:Object.fromEntries(parsed.data.properties.map(item=>[item.slug,item.price]))};
     if (parsed.data.section === "promotions") {
       const { promo } = parsed.data;
+      if(promo.code.startsWith("VT-P-")) throw new StageError("Префикс VT-P- предназначен для персональных купонов CRM.");
       if (promo.ends < promo.starts || (promo.mode === "percent" && promo.value > 100)) throw new StageError("Проверьте срок действия и размер скидки.");
       if (promo.agencyId && promo.audience === "public") throw new StageError("Для отдельного агентства выберите аудиторию «Турагенты».");
       update = { coupons: { [promo.code]: promo } };

@@ -37,7 +37,8 @@ export const money = (n: number, c = "BYN") =>
   new Intl.NumberFormat("ru-BY", {
     style: "currency",
     currency: c,
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(n || 0);
 export const day = (d: string) =>
   d

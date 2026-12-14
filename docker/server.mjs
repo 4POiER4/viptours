@@ -1,3 +1,5 @@
+import {readFileSync,writeFileSync} from "node:fs";
+import {randomBytes} from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, request } from "node:http";
 import { dailyBackup } from "./backup.mjs";
@@ -14,11 +16,19 @@ const migration = spawnSync(process.execPath, [...wrangler, "d1", "migrations", 
 if (migration.error) throw migration.error;
 if (migration.status !== 0) process.exit(migration.status ?? 1);
 
+const keyPath="/data/crm-file.key";
+let fileKey;
+try{ fileKey=readFileSync(keyPath,"utf8"); }
+catch(e){if(e.code!=="ENOENT")throw e;fileKey=randomBytes(32).toString("base64");writeFileSync(keyPath,fileKey,{mode:0o600,flag:"wx"})}
+if(Buffer.from(fileKey,"base64").length!==32)throw Error("Invalid CRM key");
+const jobSecret=crypto.randomUUID();
 const worker = spawn(process.execPath, [...wrangler, "dev", ...local, "--ip", upstream.hostname,
   "--port", upstream.port, "--log-level", "warn", "--inspector-port", "0"], { stdio: "inherit", env: {
     ...process.env,
     CLOUDFLARE_INCLUDE_PROCESS_ENV: "true",
     VIPTOURS_LOCAL_PREVIEW: "1",
+    CRM_JOB_SECRET:jobSecret,
+    CRM_FILE_KEY:fileKey,
     VIPTOURS_ADMIN_EMAIL: admin.email,
     VIPTOURS_ADMIN_PASSWORD: admin.password,
   } });
@@ -27,7 +37,7 @@ const hopByHop = new Set(["connection", "proxy-connection", "keep-alive", "proxy
 
 function proxy(req, res, url) {
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([key]) =>
-    !hopByHop.has(key) && !key.startsWith("oai-") && !key.startsWith("x-forwarded-") &&
+    !hopByHop.has(key) && key!=="x-crm-job" && !key.startsWith("oai-") && !key.startsWith("x-forwarded-") &&
     !["authorization", "forwarded", "cf-connecting-ip"].includes(key),
   ));
   headers.host = upstream.host;
@@ -82,6 +92,18 @@ const server = createServer(async (req, res) => {
     else res.writeHead(400).end();
   }
 });
+
+// One local consumer. Jobs and the last committed row survive restarts.
+async function processQueue(){
+  let delay=15000;
+  try {
+    const response=await fetch(new URL("/api/crm/jobs",upstream),{method:"POST",headers:{"x-crm-job":jobSecret},signal:AbortSignal.timeout(60000)});
+    if(response.ok){const result=await response.json(); if(result.more) delay=35;}
+    else console.warn("CRM queue",response.status);
+  } catch { /* worker may still be starting */ }
+  setTimeout(processQueue,delay).unref();
+}
+setTimeout(processQueue,7000).unref();
 
 const backupTimer = setInterval(() => {
   dailyBackup().catch(error => console.error("VIP TOURS · ошибка резервного копирования",error.message));

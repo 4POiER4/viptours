@@ -70,6 +70,8 @@ export const sources = [
   "Телефон",
   "Социальные сети",
   "Повторное обращение",
+  "Facebook",
+  "Meta Ads",
   "Instagram",
   "Threads Ads",
   "ChatGPT Ads",

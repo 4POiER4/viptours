@@ -27,6 +27,7 @@ export function useStageSubmission(endpoint: string) {
       const tracking:Record<string,string> = {};
       if (endpoint === "/api/requests" || endpoint === "/api/bookings") {
         try {
+          tracking.touches=sessionStorage.getItem("vip-touches")||"[]";
           tracking.campaign = sessionStorage.getItem("vip-campaign") || "";
           if (sessionStorage.getItem("vip-chat-target")) {
             tracking.source = "chat";
@@ -79,7 +80,9 @@ export function PromoField({ path, data, update }: { path: string; data: object;
     setBusy(true);
     setError("");
     try {
-      const result = await postStage(path, { ...data, promo: code });
+      const form=input.current?.form
+      const contact=form?new FormData(form).get("contact"):undefined
+      const result = await postStage(path, { ...data, ...(contact?{contact}:{}), promo: code });
       if (typeof result.price !== "number" || typeof result.total !== "number" || typeof result.discount !== "number") throw new Error("Стоимость недоступна.");
       setApplied({ price: result.price, total: result.total, discount: result.discount, fingerprint: details });
       update(code.trim());

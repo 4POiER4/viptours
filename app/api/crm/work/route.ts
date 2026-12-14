@@ -8,7 +8,8 @@ import {
   employee,
   leadership,
 } from "@/crm/access";
-import { channels, phoneKey, products, sources } from "@/crm/products";
+import { initial, catalog, type Rules } from "@/crm/rules";
+import { channels, phoneKey } from "@/crm/products";
 import type { Ad } from "@/crm/intake";
 import { error } from "../route";
 import { readBody } from "@/lib/stage-api";
@@ -27,11 +28,19 @@ const contact = z.object({
 const metric = z.coerce.number().finite().min(0).max(1e9);
 const ad = z.object({
   id: id.regex(/^[a-zA-Z0-9_-]+$/),
-  platform: id.refine((s) => sources.includes(s)),
+  platform: id,
   campaign: id,
   manager: id,
-  product: text.refine((s) => !s || products.includes(s)),
+  product: text,
   promo: text.transform((s) => s.toUpperCase()),
+  format: text.optional(),
+  copy: z.string().trim().max(2000).optional(),
+  audience: text.optional(),
+  segment: z.enum(["", "B2B", "B2C"]).optional(),
+  budget: metric.optional(),
+  reach: metric.optional(),
+  plays: metric.optional(),
+  completed: metric.optional(),
   spend: metric,
   clicks: metric,
   views: metric,
@@ -49,7 +58,17 @@ const input = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("metrics"),
     items: z
-      .array(z.object({ id, views: metric, clicks: metric, spend: metric }))
+      .array(
+        z.object({
+          id,
+          views: metric,
+          clicks: metric,
+          spend: metric,
+          reach: metric.optional(),
+          plays: metric.optional(),
+          completed: metric.optional(),
+        }),
+      )
       .min(1)
       .max(500),
   }),
@@ -62,7 +81,7 @@ const input = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("routing"),
     manager: id,
-    products: z.array(id.refine((p) => products.includes(p))).max(15),
+    products: z.array(id).max(100),
   }),
   z.object({
     action: z.literal("import"),
@@ -135,12 +154,23 @@ export async function GET() {
         ? (
             await d
               .prepare(
-                `SELECT json_extract(d.data,'$.ad') ad, count(DISTINCT d.id) leads,
-    count(DISTINCT CASE WHEN b.payment='paid' AND b.status='confirmed' THEN d.id END) sales,
-    sum(CASE WHEN b.payment='paid' AND b.status='confirmed' THEN b.price ELSE 0 END) revenue,
-    sum(CASE WHEN b.payment='paid' AND b.status='confirmed' AND b.agency_id IS NOT NULL THEN b.price*b.commission/100.0 ELSE 0 END) fees
-    FROM records d LEFT JOIN stage_reservations b ON json_extract(d.data,'$.reference')=b.reference
-    WHERE d.kind='deal' GROUP BY ad`,
+                `WITH manual AS (SELECT parent,sum(json_extract(data,'$.price')*json_extract(data,'$.rate')) gross,
+ sum((json_extract(data,'$.price')-json_extract(data,'$.supplierCost'))*json_extract(data,'$.rate')) margin
+ FROM records WHERE kind='booking' AND json_extract(data,'$.status')='Поездка завершена' GROUP BY parent),
+ orders AS (SELECT d.id,d.client,json_extract(d.data,'$.ad') ad,
+ CASE WHEN b.reference IS NOT NULL THEN b.payment='paid' AND b.status='confirmed' WHEN json_extract(d.data,'$.serviceAccount') IS NOT NULL THEN json_extract(d.data,'$.serviceAccount.balance')=0 AND json_extract(d.data,'$.status')='Успешно завершена' ELSE m.gross IS NOT NULL END sold,
+ coalesce(b.price,m.gross,json_extract(d.data,'$.serviceAccount.gross')) gross, CASE WHEN b.agency_id IS NOT NULL THEN b.price*b.commission/100.0 ELSE 0 END fee,
+ coalesce(nullif(json_extract(d.data,'$.commission'),''),m.margin) income,nullif(json_extract(d.data,'$.directCost'),'') cost
+ FROM records d LEFT JOIN stage_reservations b ON json_extract(d.data,'$.reference')=b.reference
+ LEFT JOIN manual m ON m.parent=d.id WHERE d.kind='deal')
+ SELECT ad,count(*) leads,count(DISTINCT client) people,count(DISTINCT CASE WHEN sold THEN client END) buyers,
+ sum(CASE WHEN sold THEN 1 ELSE 0 END) sales,
+ sum(CASE WHEN sold THEN gross ELSE 0 END) revenue,
+ sum(CASE WHEN sold THEN fee ELSE 0 END) fees,
+ sum(CASE WHEN sold THEN income ELSE 0 END) income,
+ sum(CASE WHEN sold THEN income-fee-cost ELSE 0 END) margin,
+ sum(CASE WHEN sold AND (income IS NULL OR cost IS NULL) THEN 1 ELSE 0 END) missing
+ FROM orders GROUP BY ad`,
               )
               .all()
           ).results
@@ -173,9 +203,28 @@ export async function GET() {
       routing,
       ads,
       totals,
+      people:
+        marketing || head
+          ? await d
+              .prepare(
+                "SELECT count(DISTINCT client) n FROM records WHERE kind='deal' AND json_extract(data,'$.ad')>''",
+              )
+              .first("n")
+          : 0,
       coupons,
       draft,
       audience,
+      plans: head || marketing ? await config("plans", []) : [],
+      letters:
+        head || marketing
+          ? (
+              await d
+                .prepare(
+                  "SELECT campaign,state,count(*) n FROM crm_letters GROUP BY campaign,state",
+                )
+                .all()
+            ).results
+          : [],
     });
   } catch (e) {
     return error(e);
@@ -247,6 +296,12 @@ export async function POST(req: Request) {
         ]);
       } else {
         const data = q.data;
+        const dict = catalog(await config<Rules>("rules", initial));
+        if (
+          !dict.sources.includes(data.platform) ||
+          (data.product && !dict.products.includes(data.product))
+        )
+          throw new ApiError(400, "Проверьте источник и продукт");
         if (data.start && data.end && data.end < data.start)
           throw new ApiError(400, "Проверьте даты");
         const manager = await d
@@ -296,6 +351,15 @@ export async function POST(req: Request) {
             "UPDATE records SET data=json_set(data,?,json(?)),version=version+1 WHERE id=?",
           )
           .bind("$.consent." + q.channel, value, q.client),
+        ...(q.allow
+          ? []
+          : [
+              d
+                .prepare(
+                  "UPDATE crm_letters SET state='Отписка' WHERE client=? AND channel=? AND state='Подготовлено'",
+                )
+                .bind(q.client, q.channel),
+            ]),
         log(q.client, q.channel + " · " + (q.allow ? "Согласие" : "Отписка")),
       ]);
       return json({ ok: true });
@@ -329,6 +393,9 @@ export async function POST(req: Request) {
     }
     if (q.action === "routing") {
       await assignee(q.manager);
+      const dict = catalog(await config<Rules>("rules", initial));
+      if (q.products.some((p) => !dict.products.includes(p)))
+        throw new ApiError(400, "Проверьте продукт");
       const routes = await config<Record<string, string[]>>("routing", {});
       routes[q.manager] = q.products;
       await d.batch([

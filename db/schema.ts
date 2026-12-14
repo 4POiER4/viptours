@@ -197,3 +197,16 @@ export const crmImports=sqliteTable("crm_imports",{
 export const crmThreads=sqliteTable("crm_threads",{
  conversation:text("conversation").primaryKey(),owner:text("owner").notNull(),client:text("client"),firstReply:text("first_reply"),
 });
+
+export const crmJobs=sqliteTable("crm_jobs",{
+ id:text("id").primaryKey(),owner:text("owner").notNull(),source:text("source").notNull(),state:text("state").notNull(),total:integer("total").notNull(),done:integer("done").notNull().default(0),created:text("created").notNull(),
+});
+export const crmQueue=sqliteTable("crm_queue",{
+ id:text("id").primaryKey(),job:text("job").notNull(),line:integer("line").notNull(),payload:text("payload").notNull(),result:text("result").notNull(),target:text("target"),previous:text("previous"),revision:integer("revision"),
+},t=>[index("idx_queue_job").on(t.job,t.line),index("idx_queue_result").on(t.job,t.result)]);
+export const crmCoupons=sqliteTable("crm_coupons",{
+ code:text("code").primaryKey(),client:text("client").notNull().references(()=>records.id),data:text("data").notNull(),created:text("created").notNull(),
+},t=>[index("idx_coupon_client").on(t.client)]);
+export const crmLetters=sqliteTable("crm_letters",{
+ id:text("id").primaryKey(),campaign:text("campaign").notNull(),client:text("client").notNull().references(()=>records.id),channel:text("channel").notNull(),created:text("created").notNull(),state:text("state").notNull(),coupon:text("coupon"),
+},t=>[index("idx_letter_client").on(t.client,t.channel,t.created),index("idx_letter_campaign").on(t.campaign)]);

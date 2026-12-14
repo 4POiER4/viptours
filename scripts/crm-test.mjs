@@ -4,6 +4,7 @@ import { createHmac, randomUUID } from "node:crypto";
 const origin = new URL(process.argv[2] ?? "http://127.0.0.1:5187");
 assert(["localhost", "127.0.0.1"].includes(origin.hostname), "Use this script only with the local test database.");
 assert(process.env.VIPTOURS_DISPOSABLE_DB === "yes", "This test replaces catalog data. Run only on a fresh isolated database with VIPTOURS_DISPOSABLE_DB=yes.");
+assert.notEqual(origin.port,"8080")
 let cookie = "";
 
 async function call(path, { data, form, auth = true, status = 200, method } = {}) {
@@ -42,10 +43,10 @@ async function enroll(role){
     const hash=createHmac("sha1",key).update(counter).digest();
     return String((hash.readUInt32BE(hash.at(-1)&15)&0x7fffffff)%1000000).padStart(6,"0");
   }
-  const accept={action:"accept",token:path.split("#")[1],secret,password,code:otp(-1)};
+  const accept={action:"accept",token:path.split("#")[1],secret,password,code:otp(0)};
   await call("/api/admin/staff",{auth:false,data:accept});
   await call("/api/admin/staff",{auth:false,data:accept,status:409});
-  const login={role:"admin",email,password,code:otp(0)};
+  const login={role:"admin",email,password,code:otp(1)};
   const res=await call("/api/auth/login",{auth:false,data:login});
   const auth=res.headers.getSetCookie()[0].split(";")[0];
 
@@ -136,6 +137,109 @@ await call("/api/crm",{auth:manager.auth,data:{action:"update",id:created.id,ver
 const next=(await crm(manager.auth)).records.find(r=>r.data.title===task.title&&r.id!==created.id);
 assert.equal(next.data.due,"2027-01-18T12:00");
 assert.equal(next.data.checklist,"Звонок");
+const office=async(data,auth=true,status=200)=>(await call("/api/crm/office",{data,auth,status})).json()
+const jobs=async(data,status=200)=>(await call("/api/crm/jobs",{data,status})).json()
+const getClient=async()=> (await crm()).records.find(r=>r.id===deal.client)
+const profile={action:"profile",id:deal.client}
+await office(profile,other.auth,404)
+await office(profile,marketer.auth,403)
+const card=await getClient()
+await office({action:"verify",id:card.id,field:"email",version:card.version,basis:"Личный звонок"},manager.auth)
+const bonus={action:"bonus",amount:10,basis:"Проверка",id:card.id,level:"Клуб",version:(await getClient()).version}
+await office(bonus,manager.auth,403)
+await office(bonus,leader.auth)
+assert.equal((await getClient()).data.points,10)
+await office({action:"export",id:card.id},manager.auth,403)
+assert.equal((await office({action:"export",id:card.id})).profile.email,contact)
+const settings={action:"settings",flow:{name:"Сервис"+code,steps:["Рассмотрение"],fields:["Заявитель"],required:[{stage:"Рассмотрение",field:"Заявитель"}],minutes:7},templates:["Добрый день"],sources:["Партнёр"],conflict:"ad",days:5,retention:365}
+await office(settings,manager.auth,403)
+await office(settings,leader.auth)
+const extra=await (await call("/api/crm",{data:{action:"create",kind:"deal",client:card.id,data:{...deal.data,product:settings.flow.name}}})).json()
+const move={action:"stage",id:extra.id,status:"Рассмотрение",version:extra.version}
+await call("/api/crm",{data:move,status:400})
+await call("/api/crm",{data:{action:"update",id:extra.id,version:extra.version,data:{...extra.data,custom:{"Заявитель":"Иван"}}}})
+await call("/api/crm",{data:{...move,version:extra.version+1}})
+const common={action:"create",kind:"task",data:{...task,title:code,shared:true,type:"Событие"}}
+await call("/api/crm",{data:common,auth:manager.auth,status:403})
+await call("/api/crm",{data:common})
+assert((await crm(marketer.auth)).calendar.some(t=>t.title===code))
+console.log("OK custom pipeline, required fields, roles, profile, calendar and points")
+const terms={mode:"percent",minimum:0,value:10,ends:"2028-03-01",service:"bus"}
+await office({action:"coupon",id:card.id,terms},marketer.auth,403)
+await office({action:"coupon",id:card.id,terms})
+const promo=(await office(profile)).coupons[0].code
+const offer={...application,service:"bus",offer:"grodno",adults:2,children:0,promo,contact}
+for(const [address,status] of [["other@example.com",400],[contact,200]]){
+ const q=await call("/api/requests/quote",{auth:false,status,data:{...offer,contact:address}})
+ if(status===200)assert.equal((await q.json()).discount,39)
+}
+await create("/api/requests",offer)
+await call("/api/requests",{auth:false,data:{...offer,idempotencyKey:randomUUID()},status:409})
+assert.equal((await office(profile)).coupons[0].used,1)
+console.log("OK contact-bound personal coupon, usage limit, quote and checkout")
+const plan={id:randomUUID(),channel:"Email",segment:"B2C",message:"Привет {имя}",when:new Date().toISOString(),trigger:"Акция",interval:7,days:2,coupon:5}
+const count=async()=> (await office({action:"preview",data:plan})).count
+const before=await count()
+await work(consent,manager.auth)
+assert.equal(await count(),before+1)
+await office({action:"plan",data:plan})
+const until=async(fn)=>{for(let i=0;i<60;i++){if(await fn())return;await new Promise(r=>setTimeout(r,1000))}throw Error("timeout")}
+const letters=async state=>(await work()).letters.some(l=>l.campaign===plan.id&&l.state===state)
+await until(()=>letters("Подготовлено"))
+assert.equal((await office(profile)).coupons.length,2)
+assert.equal(await count(),0)
+await work({...consent,allow:false},manager.auth)
+assert(await letters("Отписка"))
+await office({action:"stop",id:plan.id})
+console.log("OK background scenario, frequency guard and withdrawal")
+const job=randomUUID()
+const chunk={action:"upload",job,offset:0,total:1,source:"offline.csv",rows:[{name:"Тест",email:contact,phone:"",company:"",unp:"",city:"Минск"}]}
+await jobs(chunk)
+await jobs({action:"start",job})
+const isJob=async state=>(await jobs()).find(v=>v.id===job).state===state
+await until(()=>isJob("Готово"))
+const info=await (await call("/api/crm/jobs?job="+job)).json()
+assert.equal(info.matches[0].id,card.id)
+await jobs({action:"review",job,line:1,target:card.id,version:info.matches[0].version})
+assert.equal((await getClient()).data.city,"Минск")
+assert.equal((await getClient()).data.name,card.data.name)
+await jobs({action:"undo",job})
+await until(()=>isJob("Отменено"))
+assert.equal((await getClient()).data.city,card.data.city)
+console.log("OK confirmed enrichment, rollback and original fields")
+const crmPost=async(data,auth=true,status=200)=>(await call("/api/crm",{auth,status,data})).json()
+const personal=await crmPost({...common,data:{...common.data,shared:false}},marketer.auth)
+assert((await crm(marketer.auth)).records.every(v=>v.kind==="task"&&v.owner===marketer.id))
+await crmPost({...common,parent:deal.id,data:{...common.data,shared:false}},marketer.auth,403)
+await crmPost({action:"delete",id:personal.id,version:personal.version},marketer.auth)
+const tag=ad=>({at:new Date().toISOString(),campaign:"test / ad="+ad,click:"gclid=qa",qr:""})
+const journey=await create("/api/requests",{...application,contact,service:"translation",from:"Русский",to:"Английский",items:{passport:1},rush:false,certified:false,campaign:"QA / test / ad="+code,touches:JSON.stringify([tag(code+"b"),tag(code)])})
+let service=get(await crm(),journey)
+assert.deepEqual(service.data.confirmedSources,["Threads Ads","YouTube"])
+service=await crmPost({action:"update",id:service.id,version:service.version,data:{...service.data,directCost:3,commission:12}})
+const action=(op,data)=>({action:op,id:service.id,version:service.version,data})
+service=await crmPost(action("service",{price:100,discount:10,rate:1}))
+const income={type:"Поступление",amount:90,basis:"QA",date:"2026-01-05"}
+await crmPost(action("settle",{...income,amount:101}),true,400)
+service=await crmPost(action("settle",income))
+service=await crmPost({...action("stage"),status:"Успешно завершена"})
+const totals=async()=> (await work(undefined,marketer.auth)).totals.find(t=>t.ad===code)
+assert.equal((await totals()).margin,9)
+assert.equal((await totals()).revenue,90)
+service=await crmPost(action("settle",{...income,type:"Возврат"}))
+assert.equal((await totals()).sales,0)
+const option=await crmPost({action:"create",kind:"option",parent:deal.id,data:{country:"ОАЭ",resort:"Дубай",hotel:"QA",category:"4",start:"2027-02-01",end:"2027-02-08",nights:7,meal:"BB",flight:"QA",transfer:"QA",insurance:"QA",supplier:"QA",price:500,currency:"BYN",validUntil:"2027-01-31",rate:1}})
+const book=await crmPost({action:"book",id:option.id,version:option.version})
+const file=new FormData()
+file.set("booking",book.id)
+file.set("personal","true")
+file.set("file",new Blob(["CRM encrypted QA"]),"qa.txt")
+await call("/api/crm/documents",{form:file,auth:manager.auth,status:403})
+const saved=await (await call("/api/crm/documents",{form:file})).json()
+assert(saved.id.startsWith("enc-"))
+await call("/api/crm/documents?id="+saved.id,{auth:manager.auth,status:404})
+assert.equal(await (await call("/api/crm/documents?id="+saved.id)).text(),"CRM encrypted QA")
+console.log("OK encrypted document, restricted downloads, marketing tasks, attribution, service payments, refund and profit")
 await call("/api/admin/staff",{data:{action:"manage",id:manager.id.slice(6),active:false,role:"crm_manager"}});
 await call("/api/crm",{auth:manager.auth,status:401});
 console.log("OK CRM: metrics import, repeating task, checklist reset, session revocation");

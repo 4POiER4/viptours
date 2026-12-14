@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import { products, channels, sources } from "./products";
+import { Outreach } from "./office";
+import { channels } from "./products";
 import { Insights } from "./insights";
 import { money } from "./model";
 
@@ -22,7 +23,7 @@ export async function work(body?: object, path = "/api/crm/work") {
     throw new Error(value.error || "Ошибка сохранения");
   return value;
 }
-function csvRows(text: string) {
+export function csvRows(text: string) {
   const delim = text.split(/\r?\n/)[0].includes(";") ? ";" : ",";
   const rows: string[][] = [];
   let row: string[] = [],
@@ -49,24 +50,10 @@ function csvRows(text: string) {
   if (field || row.length) rows.push([...row, field]);
   return rows;
 }
-function contacts(rows: string[][]) {
-  const headers = rows.shift()?.map((s) => s.trim().toLowerCase()) ?? [];
-  return rows
-    .filter((r) => r.some(Boolean))
-    .map((r) => {
-      const field = (...keys: string[]) =>
-        r[headers.findIndex((h) => keys.includes(h))]?.trim() || "";
-      return {
-        name: field("имя", "фио", "name", "клиент"),
-        phone: field("телефон", "phone"),
-        email: field("почта", "email", "e-mail"),
-        company: field("организация", "компания", "company"),
-        unp: field("унп", "unp"),
-      };
-    });
-}
-
+import { Importer } from "./importer";
 export function Panels({ state, tab, detail, load }: Props) {
+  const { products, sources }: { products: string[]; sources: string[] } =
+    state.catalog;
   const [data, setData] = useState<any>();
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -74,11 +61,9 @@ export function Panels({ state, tab, detail, load }: Props) {
   const [ok, setOk] = useState("");
   const [selected, setSelected] = useState("");
   const [ad, setAd] = useState<any>({});
-  const [batch, setBatch] = useState("");
   const [metrics, setMetrics] = useState<any[]>([]);
-  const [file, setFile] = useState<File>();
-  const [report, setReport] = useState<any[]>([]);
   const [draft, setDraft] = useState("");
+  const [criteria, choose] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState("");
   const head = ["Администратор", "Руководитель"].includes(state.user.role);
   const managers = state.users.filter((s: any) => s.role === "Менеджер");
@@ -121,36 +106,6 @@ export function Panels({ state, tab, detail, load }: Props) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить");
     } finally {
       setBusy(false);
-    }
-  }
-  async function upload(preview: boolean) {
-    if (!file) throw new Error("Выберите XLSX или CSV");
-    const parsed = contacts(
-      /\.xlsx$/i.test(file.name)
-        ? await (await import("./xlsx")).sheetRows(file)
-        : csvRows(await file.text()),
-    );
-    if (!parsed.length || parsed.length > 100000)
-      throw new Error("Нужно от 1 до 100 000 строк");
-    const id = batch || crypto.randomUUID();
-    setBatch(id);
-    const items = [];
-    for (let offset = 0; offset < parsed.length; offset += 50) {
-      const result = await work({
-        action: "import",
-        source: file.name,
-        batch: id,
-        offset,
-        preview,
-        rows: parsed.slice(offset, offset + 50),
-      });
-      items.push(...result.report);
-      setOk("Проверено " + items.length + " из " + parsed.length);
-    }
-    setReport(items);
-    if (!preview) {
-      setFile(undefined);
-      setBatch("");
     }
   }
   const form = (e: FormEvent<HTMLFormElement>) => {
@@ -310,6 +265,20 @@ export function Panels({ state, tab, detail, load }: Props) {
                       });
                     }}
                   >
+                    {state.rules.templates.length > 0 && (
+                      <select
+                        aria-label="Шаблон ответа"
+                        onChange={(e) => {
+                          const el = e.target.form?.querySelector("textarea");
+                          if (el) el.value = e.target.value;
+                        }}
+                      >
+                        <option value="">Шаблон ответа</option>
+                        {state.rules.templates.map((t: string) => (
+                          <option key={t}>{t}</option>
+                        ))}
+                      </select>
+                    )}
                     {first.channel !== "comment" && (
                       <textarea
                         rows={3}
@@ -361,87 +330,39 @@ export function Panels({ state, tab, detail, load }: Props) {
       )}
       {tab === "import" && (
         <>
-          <article className="panel">
-            <h2>Импорт клиентов из Excel и CSV</h2>
-            <p>
-              Используйте первый лист XLSX или CSV в UTF-8. Заголовки столбцов в
-              любом порядке — Имя, Телефон, Email, Организация, УНП. Совпадения
-              останутся на проверке.
-            </p>
-            <input
-              type="file"
-              disabled={busy}
-              accept=".csv,.xlsx"
-              onChange={(e) => {
-                setFile(e.target.files?.[0]);
-                setBatch("");
-                setReport([]);
-              }}
-            />
-            <div className="inline-actions">
-              <button
-                disabled={busy || !file}
-                className="secondary"
-                onClick={() => run(() => upload(true), "Предпросмотр готов")}
-              >
-                Предпросмотр
-              </button>
-              <button
-                className="primary"
-                disabled={busy || !file || !report.length}
-                onClick={() => run(() => upload(false), "Импорт завершён")}
-              >
-                Импортировать
-              </button>
-            </div>
-            {report.length > 0 && (
-              <>
-                <p>
-                  Строк {report.length} · к добавлению{" "}
-                  {report.filter((v) => v.result === "Добавлено").length} · на
-                  проверку{" "}
-                  {report.filter((v) => v.result === "Проверить").length} ·
-                  ошибок {report.filter((v) => v.result === "Ошибка").length}
-                </p>
-                {report.slice(0, 30).map((v) => (
-                  <p key={v.line}>
-                    {v.line} · {v.name} ·{" "}
-                    {v.result === "Добавлено" && file
-                      ? "Новая запись"
-                      : v.result}
-                  </p>
+          <Importer load={load} />
+          {data.batches.length > 0 && (
+            <>
+              <article className="panel">
+                <h2>Партии загрузки</h2>
+                {data.batches.map((r: any) => (
+                  <div className="thread" key={r.batch + r.result}>
+                    <span>
+                      {r.source} · {r.result} · {r.count}
+                    </span>
+                    {r.result === "Добавлено" && (
+                      <button
+                        disabled={busy}
+                        className="secondary"
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "Отменить партию? Изменённые и связанные карточки сохранятся.",
+                            )
+                          )
+                            void run(() =>
+                              work({ action: "undo", batch: r.batch }),
+                            );
+                        }}
+                      >
+                        Отменить партию
+                      </button>
+                    )}
+                  </div>
                 ))}
-              </>
-            )}
-          </article>
-          <article className="panel">
-            <h2>Партии загрузки</h2>
-            {data.batches.map((r: any) => (
-              <div className="thread" key={r.batch + r.result}>
-                <span>
-                  {r.source} · {r.result} · {r.count}
-                </span>
-                {r.result === "Добавлено" && (
-                  <button
-                    disabled={busy}
-                    className="secondary"
-                    onClick={() => {
-                      if (
-                        confirm(
-                          "Отменить партию? Изменённые и связанные карточки сохранятся.",
-                        )
-                      )
-                        void run(() =>
-                          work({ action: "undo", batch: r.batch }),
-                        );
-                    }}
-                  >
-                    Отменить партию
-                  </button>
-                )}
-              </div>
-            ))}
-          </article>
+              </article>
+            </>
+          )}
         </>
       )}
       {tab === "ads" && (
@@ -504,12 +425,31 @@ export function Panels({ state, tab, detail, load }: Props) {
                 void run(async () => {
                   await work({
                     action: "ad",
-                    data: { ...values, active: !!values.active },
+                    data: {
+                      ...Object.fromEntries(
+                        Object.entries(values).filter(
+                          ([k, v]) =>
+                            v !== "" ||
+                            !["reach", "plays", "completed", "budget"].includes(
+                              k,
+                            ),
+                        ),
+                      ),
+                      active: !!values.active,
+                    },
                   });
                   setAd({});
                 });
               }}
             >
+              <label>
+                Сегмент
+                <select name="segment" defaultValue={ad.segment || ""}>
+                  <option value="">Все</option>
+                  <option>B2B</option>
+                  <option>B2C</option>
+                </select>
+              </label>
               <label>
                 Площадка
                 <select
@@ -544,6 +484,13 @@ export function Panels({ state, tab, detail, load }: Props) {
                 ["id", "ID объявления", "text"],
                 ["campaign", "Кампания", "text"],
                 ["promo", "Промокод", "text"],
+                ["format", "Формат", "text"],
+                ["copy", "Текст объявления", "text"],
+                ["audience", "Аудитория", "text"],
+                ["budget", "Бюджет, BYN", "number"],
+                ["reach", "Охват", "number"],
+                ["plays", "Просмотры", "number"],
+                ["completed", "Досмотры", "number"],
                 ["creative", "Ссылка на креатив", "url"],
                 ["start", "Начало", "date"],
                 ["end", "Окончание", "date"],
@@ -591,8 +538,9 @@ export function Panels({ state, tab, detail, load }: Props) {
               <summary>Импорт итогов рекламных кабинетов</summary>
               <p>
                 CSV в UTF-8. Заголовки по порядку — id, views, clicks, spend.
-                Одна строка на объявление. Укажите накопленные показы, клики и
-                расходы в BYN. Импорт заменяет итоговые значения.
+                Дополнительно допустимы reach, plays, completed. Одна строка на
+                объявление. Укажите накопленные показы, клики и расходы в BYN.
+                Импорт заменяет итоговые значения.
               </p>
               <input
                 type="file"
@@ -605,32 +553,50 @@ export function Panels({ state, tab, detail, load }: Props) {
                   try {
                     const rows = csvRows(await f.text());
                     if (
-                      rows
-                        .shift()
-                        ?.map((s) => s.trim().toLowerCase())
-                        .join(",") !== "id,views,clicks,spend"
+                      ![
+                        "id,views,clicks,spend",
+                        "id,views,clicks,spend,reach,plays,completed",
+                      ].includes(
+                        rows
+                          .shift()
+                          ?.map((s) => s.trim().toLowerCase())
+                          .join(",") || "",
+                      )
                     )
                       throw new Error("Проверьте заголовки таблицы");
                     const parsed = rows
                       .filter((r) => r.some(Boolean))
-                      .map(([id, views, clicks, spend]) => {
-                        const numbers = [views, clicks, spend].map((v) =>
-                          v?.trim() ? Number(v.replace(",", ".")) : NaN,
-                        );
-                        if (
-                          !id ||
-                          numbers.some((v) => !Number.isFinite(v) || v < 0)
-                        )
-                          throw new Error(
-                            "Пустые или неверные значения в отчёте",
+                      .map(
+                        ([
+                          id,
+                          views,
+                          clicks,
+                          spend,
+                          reach,
+                          plays,
+                          completed,
+                        ]) => {
+                          const numbers = [views, clicks, spend].map((v) =>
+                            v?.trim() ? Number(v.replace(",", ".")) : NaN,
                           );
-                        return {
-                          id: id.trim(),
-                          views: numbers[0],
-                          clicks: numbers[1],
-                          spend: numbers[2],
-                        };
-                      });
+                          if (
+                            !id ||
+                            numbers.some((v) => !Number.isFinite(v) || v < 0)
+                          )
+                            throw new Error(
+                              "Пустые или неверные значения в отчёте",
+                            );
+                          return {
+                            id: id.trim(),
+                            reach: reach || undefined,
+                            plays: plays || undefined,
+                            completed: completed || undefined,
+                            views: numbers[0],
+                            clicks: numbers[1],
+                            spend: numbers[2],
+                          };
+                        },
+                      );
                     setMetrics(parsed);
                   } catch (err) {
                     setError(String(err));
@@ -659,17 +625,73 @@ export function Panels({ state, tab, detail, load }: Props) {
               )}
             </details>
             <p>
-              Продажи учитывают подтверждённые оплаченные брони сайта. Здесь нет
-              данных о прибыли без фактических затрат.
+              За весь срок объявления учитываются оплаченные подтверждённые
+              брони сайта и завершённые поездки CRM. Период отбирает кампании по
+              датам показа. Для прибыли укажите доход и прямые затраты в BYN,
+              включая явный ноль.
             </p>
+            <div className="crm-fields">
+              {Object.entries({
+                platform: "Источник",
+                manager: "Менеджер",
+                product: "Продукт",
+                segment: "Сегмент",
+                from: "С даты",
+                to: "По дату",
+              }).map(([k, v]) => (
+                <label key={k}>
+                  {v}
+                  {["from", "to"].includes(k) ? (
+                    <input
+                      type="date"
+                      onChange={(e) =>
+                        choose({ ...criteria, [k]: e.target.value })
+                      }
+                    />
+                  ) : (
+                    <select
+                      onChange={(e) =>
+                        choose({ ...criteria, [k]: e.target.value })
+                      }
+                    >
+                      <option value="">Все</option>
+                      {[
+                        ...new Set<string>(
+                          data.ads.map((a: any) => a[k]).filter(Boolean),
+                        ),
+                      ].map((s) => (
+                        <option value={s} key={s}>
+                          {k === "manager"
+                            ? state.users.find((u: any) => u.id === s)?.name ||
+                              "Бывший сотрудник"
+                            : s}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              ))}
+            </div>
             <input
               placeholder="Поиск по площадке, кампании или продукту"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
             {data.ads
-              .filter((a: any) =>
-                JSON.stringify(a).toLowerCase().includes(filter.toLowerCase()),
+              .filter(
+                (a: any) =>
+                  JSON.stringify(a)
+                    .toLowerCase()
+                    .includes(filter.toLowerCase()) &&
+                  Object.entries(criteria).every(
+                    ([k, v]) =>
+                      !v ||
+                      (k === "from"
+                        ? !a.end || a.end >= v
+                        : k === "to"
+                          ? !a.start || a.start <= v
+                          : a[k] === v),
+                  ),
               )
               .map((a: any) => {
                 const t = data.totals.find((row: any) => row.ad === a.id);
@@ -688,12 +710,58 @@ export function Panels({ state, tab, detail, load }: Props) {
                       {a.active ? "Активно" : "Отключено"}
                     </strong>
                     <p>
-                      Показов {a.views} · кликов {a.clicks} · расход{" "}
-                      {money(a.spend)} · лидов {t?.leads || 0} · цена лида{" "}
-                      {t?.leads ? money(a.spend / t.leads) : "—"} · продаж{" "}
-                      {t?.sales || 0} · оборот {money(t?.revenue || 0)} ·
-                      агентская комиссия {money(t?.fees || 0)}
+                      {a.format} · {a.audience || "Без аудитории"} ·{" "}
+                      {a.segment || "Все сегменты"} · {a.copy}
                     </p>
+                    <p>
+                      Бюджет {a.budget == null ? "—" : money(a.budget)} ·
+                      расходы {money(a.spend)} · охват {a.reach ?? "—"} · показы{" "}
+                      {a.views} · клики {a.clicks} · просмотры {a.plays ?? "—"}{" "}
+                      · досмотры {a.completed ?? "—"}
+                    </p>
+                    <p>
+                      Обращения {t?.leads || 0} · уникальные клиенты{" "}
+                      {t?.people || 0} · стоимость лида{" "}
+                      {t?.people ? money(a.spend / t.people) : "—"} · конверсия{" "}
+                      {t?.people
+                        ? ((100 * t.buyers) / t.people).toFixed(1) + "%"
+                        : "—"}{" "}
+                      · продажи {t?.sales || 0} · стоимость продажи{" "}
+                      {t?.sales ? money(a.spend / t.sales) : "—"}
+                    </p>
+                    <p>
+                      Оборот {money(t?.revenue || 0)} · комиссия партнёра{" "}
+                      {money(t?.fees || 0)} · прибыль после рекламы{" "}
+                      {t?.missing
+                        ? "нет данных по " + t.missing + " сделкам"
+                        : money((t?.margin || 0) - a.spend)}{" "}
+                      · ROMI{" "}
+                      {a.spend && !t?.missing
+                        ? (
+                            (((t?.margin || 0) - a.spend) / a.spend) *
+                            100
+                          ).toFixed(1) + "%"
+                        : "—"}
+                    </p>
+                    {head && (
+                      <details>
+                        <summary>Исходные сделки</summary>
+                        {state.records
+                          .filter(
+                            (r: any) => r.kind === "deal" && r.data.ad === a.id,
+                          )
+                          .map((r: any) => (
+                            <button
+                              className="link"
+                              key={r.id}
+                              onClick={() => detail(r)}
+                            >
+                              {r.data.reference || r.data.destination} ·{" "}
+                              {r.data.status}
+                            </button>
+                          ))}
+                      </details>
+                    )}
                     <a href={url}>{url}</a>
                     {a.creative && (
                       <a href={a.creative} target="_blank" rel="noreferrer">
@@ -711,6 +779,7 @@ export function Panels({ state, tab, detail, load }: Props) {
       )}
       {tab === "outreach" && (
         <>
+          <Outreach {...{ state, data, run, busy }} />
           <article className="panel">
             <h2>Черновик рассылки</h2>
             <p>
@@ -772,6 +841,10 @@ export function Panels({ state, tab, detail, load }: Props) {
               <p>Согласий на рассылку пока нет.</p>
             )}
           </article>
+        </>
+      )}
+      {tab === "coupons" && (
+        <>
           <article className="panel">
             <h2>Промокоды сайта</h2>
             {state.user.role === "Администратор" && (

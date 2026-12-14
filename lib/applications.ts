@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { tourRequests } from "@/db/schema";
 import { busTours, minskDate, catalogVisas, languages, translationQuote, type CatalogSettings } from "./stage-data";
-import { checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
+import { checkTotal, fingerprint, idToken, makeReference, promoCapacity, promoQuote, withPersonalCoupon, readCatalog, requestedAgency, StageError, validContact, visitScope } from "./stage-store";
 import { tours, getTour, isDate, shortDate, totalPrice } from "./tours";
 import { hotelMeals, hotelQuote, hotelRequestSlug, hotelSearchError, hotelSearchSchema, hotels, matchesHotel, validHotelSearch } from "./hotels";
 import { flightQuotes, flightRequestDetails, flightSearchSchema, validFlightSearch } from "./flight-quotes";
@@ -123,7 +123,7 @@ export async function applicationPrice(raw: unknown) {
   const catalog = await readCatalog();
   const offer = await offerDetails(result.data, catalog);
   if (offer.date && offer.date < minskDate()) throw new StageError("Дата поездки уже прошла. Выберите новую дату.");
-  const coupon = promoQuote(catalog, result.data.promo, result.data.service, offer.price, agency?.id);
+  const coupon = promoQuote(await withPersonalCoupon(catalog,raw,result.data.promo), result.data.promo, result.data.service, offer.price, agency?.id);
   return { data: result.data, scope, agencyId: agency?.id ?? null, offer, coupon };
 }
 

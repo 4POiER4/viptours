@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import {
   LayoutDashboard,
   BriefcaseBusiness,
@@ -13,7 +13,7 @@ import {
   Search,
   Bell,
   Plus,
-  ArrowUpRight,
+  TicketPercent,
   ChevronRight,
   CalendarDays,
   Download,
@@ -25,7 +25,10 @@ import {
 import { money, day, today, finance, STAGES } from "@/crm/model";
 import { defaults } from "@/crm/fields";
 import { Panels } from "./panels";
-import { products, routeStages, lost } from "./products";
+import { Dashboard } from "./dashboard";
+import { SettingsPanel } from "./office";
+import { steps, reminders, getFlow } from "./rules";
+import { lost } from "./products";
 import {
   Inbox,
   NotebookPen,
@@ -51,6 +54,7 @@ const menus = [
   "Реклама",
   "Рассылки",
   "Подсказки",
+  "Промокоды",
 ];
 const keys = [
   "home",
@@ -68,6 +72,7 @@ const keys = [
   "ads",
   "outreach",
   "insights",
+  "coupons",
 ];
 const icons = [
   LayoutDashboard,
@@ -85,6 +90,7 @@ const icons = [
   Target,
   Send,
   Lightbulb,
+  TicketPercent,
 ];
 export const names: any = {
   client: "Клиент",
@@ -165,9 +171,17 @@ export default function CRM() {
   const marketing = state.user?.role === "Маркетолог";
   const allowed = (key: string) =>
     marketing
-      ? ["ads", "outreach", "notes", "insights"].includes(key)
+      ? [
+          "home",
+          "ads",
+          "outreach",
+          "notes",
+          "insights",
+          "tasks",
+          "coupons",
+        ].includes(key)
       : state.user?.role === "Менеджер"
-        ? !["import", "ads", "outreach", "settings"].includes(key)
+        ? !["import", "ads", "outreach", "settings", "coupons"].includes(key)
         : true;
   const records: any[] = state.records,
     find = (id: string) => records.find((r) => r.id === id),
@@ -187,18 +201,36 @@ export default function CRM() {
             : r.kind === "booking"
               ? r.data.number
               : r.data.title;
+  const directory = useRef({ q: "", page: 0 }),
+    latest = useRef(0);
   async function load() {
-    const res = await fetch("/api/crm", { cache: "no-store" });
+    const n = ++latest.current;
+    const params = new URLSearchParams({
+      q: directory.current.q,
+      page: String(directory.current.page),
+    });
+    const res = await fetch("/api/crm?" + params, { cache: "no-store" });
     const data: any = await res.json();
     if (!res.ok) {
       setAuth(res.status);
       throw new Error(data.error);
     }
+    if (n !== latest.current) return data;
     setAuth(0);
     setState(data);
     if (data.user.role === "Маркетолог")
       setTab((t) =>
-        ["ads", "outreach", "notes", "insights"].includes(t) ? t : "ads",
+        [
+          "home",
+          "ads",
+          "outreach",
+          "notes",
+          "insights",
+          "tasks",
+          "coupons",
+        ].includes(t)
+          ? t
+          : "ads",
       );
     return data;
   }
@@ -207,8 +239,14 @@ export default function CRM() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
     const sync = () => load().catch(() => {});
+    const timer = setInterval(() => {
+      if (!document.hidden) void sync();
+    }, 60000);
     window.addEventListener("focus", sync);
-    return () => window.removeEventListener("focus", sync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", sync);
+    };
   }, []);
   useEffect(() => {
     const update = () => {
@@ -225,13 +263,18 @@ export default function CRM() {
       return () => clearTimeout(t);
     }
   }, [toast]);
-  function go(t: string, s = "") {
+  function browse(q: string, page = 0) {
+    directory.current = { q, page };
+    load().catch((e) => setError(String(e)));
+  }
+  function go(t: string, s = "", p = "", manager = "") {
+    if (directory.current.q || directory.current.page) browse("");
     setTab(t);
-    setProduct("");
+    setProduct(p);
     location.hash = t;
     setStatus(s);
     setSearch("");
-    setOwner("");
+    setOwner(manager);
     setDirection("");
     setFrom("");
     setTo("");
@@ -262,6 +305,7 @@ export default function CRM() {
   function detail(r: any) {
     if (!r) return;
     setError("");
+    if (!find(r.id) && r.kind === "client") browse(r.name || r.data.name);
     setModal({ type: "detail", id: r.id });
     setSearch("");
   }
@@ -297,7 +341,7 @@ export default function CRM() {
       parentId: parent?.id || r?.parent || "",
     });
   }
-  const privileged = state.user?.role !== "Менеджер",
+  const privileged = !marketing && state.user?.role !== "Менеджер",
     base = (kind: string) => records.filter((r) => r.kind === kind),
     deals = base("deal"),
     bookings = base("booking"),
@@ -373,9 +417,6 @@ export default function CRM() {
       },
       { sales: 0, planned: 0, actual: 0, balance: 0 },
     );
-  const stagesShown = [
-    ...new Set<string>([...state.stages, ...deals.map((r) => r.data.status)]),
-  ];
   const siteBookings = deals.filter(
     (r) =>
       r.web?.type === "booking" &&
@@ -391,22 +432,30 @@ export default function CRM() {
         )[r.web.status] === status),
   );
   const active = deals.filter(
-      (r) => !["Успешно завершена", ...lost].includes(r.data.status),
-    ),
-    upcoming = bookings
-      .filter((r) => r.data.status === "Подтверждено" && r.data.end >= today())
-      .sort((a, b) => a.data.start.localeCompare(b.data.start)),
-    focus = tasks
-      .filter(
-        (r) =>
-          r.data.status !== "Выполнена" && r.data.due.slice(0, 10) <= today(),
-      )
-      .sort((a, b) => a.data.due.localeCompare(b.data.due));
+    (r) => !["Успешно завершена", ...lost].includes(r.data.status),
+  );
   const alerts = useMemo(() => {
     const list: any[] = [],
       now = today(),
       soon = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    for (const thread of state.waiting || [])
+      list.push({
+        inbox: true,
+        text:
+          (Date.now() - Date.parse(thread.at) >
+          60000 * (getFlow(state.rules, "Обращения")?.minutes || 60)
+            ? "Просрочен ответ в чате"
+            : "Сообщение без ответа") +
+          " · " +
+          new Date(thread.at).toLocaleString("ru-RU"),
+      });
+    for (const v of state.dates || [])
+      for (const text of reminders({ ...v, data: v }, state.rules, now))
+        list.push({ r: v, text });
     for (const r of records) {
+      if (r.kind !== "client")
+        for (const text of reminders(r, state.rules, now))
+          list.push({ r, text });
       if (
         r.kind === "deal" &&
         ![...lost, "Успешно завершена"].includes(r.data.status) &&
@@ -438,7 +487,7 @@ export default function CRM() {
       }
     }
     return list;
-  }, [records, state.documents]);
+  }, [records, state.documents, state.rules, state.dates]);
   const payments = rb
     .flatMap((r) =>
       (r.data.payments || []).map((p: any) => ({ ...p, booking: r })),
@@ -654,15 +703,17 @@ export default function CRM() {
     )[tab];
     if (kind)
       csv(
-        filtered(kind).map((r) => ({
-          Название: title(r),
-          Клиент: clientName(r),
-          Ответственный: person(r.owner),
-          Статус: r.data.status || "",
-          Сумма: r.data.price || r.data.budget || "",
-          Валюта: r.data.currency || "",
-          Дата: r.created.slice(0, 10),
-        })),
+        filtered(kind)
+          .filter((r) => kind !== "client" || state.clientIds.includes(r.id))
+          .map((r) => ({
+            Название: title(r),
+            Клиент: clientName(r),
+            Ответственный: person(r.owner),
+            Статус: r.data.status || "",
+            Сумма: r.data.price || r.data.budget || "",
+            Валюта: r.data.currency || "",
+            Дата: r.created.slice(0, 10),
+          })),
         "VIP-TOURS-" + tab,
       );
     else if (tab === "payments")
@@ -686,17 +737,18 @@ export default function CRM() {
       <aside>
         <button
           className="brand"
-          onClick={() => go(marketing ? "ads" : "home")}
+          onClick={() => go("home")}
           aria-label="VIP TOURS — главная"
         >
-          V
+          <i className="brand-logo" aria-hidden="true" />
           <span>
-            VIP TOURS<small>УПРАВЛЕНИЕ ПУТЕШЕСТВИЯМИ</small>
+            VIP TOURS<small>travel / CRM</small>
           </span>
         </button>
-        <div className="workspace-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+
         <nav>
-          {menus.map((m, i) => {
+          {[0, 9, 2, 1, 6, 10, 3, 4, 5, 12, 13, 15, 7, 14, 11, 8].map((i) => {
+            const m = menus[i];
             if (!allowed(keys[i])) return null;
             const Icon = icons[i];
             return (
@@ -808,12 +860,13 @@ export default function CRM() {
               <button
                 key={i}
                 onClick={() => {
-                  detail(a.r);
+                  if (a.inbox) go("inbox");
+                  else detail(a.r);
                   setNotify(false);
                 }}
               >
                 {a.text}
-                <small>{clientName(a.r)}</small>
+                <small>{a.inbox ? "Входящие" : clientName(a.r)}</small>
               </button>
             ))}
             {!alerts.length && (
@@ -822,85 +875,93 @@ export default function CRM() {
           </div>
         )}
         <section className="page">
-          <div className="heading heading-row">
-            <div>
-              <div className="eyebrow">
-                VIP TOURS /{" "}
-                {tab === "home"
-                  ? "ОБЗОР"
-                  : menus[keys.indexOf(tab)].toUpperCase()}
+          {tab !== "home" && (
+            <div className="heading heading-row">
+              <div>
+                <div className="eyebrow">
+                  VIP TOURS /{" "}
+                  {keys.indexOf(tab) === 0
+                    ? "ОБЗОР"
+                    : menus[keys.indexOf(tab)].toUpperCase()}
+                </div>
+                <h1>
+                  {keys.indexOf(tab) === 0
+                    ? "Рабочий стол"
+                    : menus[keys.indexOf(tab)]}
+                </h1>
+                <p>
+                  {keys.indexOf(tab) === 0
+                    ? "Все путешествия под контролем. Хорошего рабочего дня!"
+                    : tab === "reports"
+                      ? "Продажи и доход по данным CRM. Базовая валюта — белорусский рубль (BYN)."
+                      : tab === "settings"
+                        ? "Команда, воронка и подключения"
+                        : tab === "options"
+                          ? "Подберите путешествие, которое захочется забронировать."
+                          : "Рабочее пространство VIP TOURS"}
+                </p>
               </div>
-              <h1>
-                {tab === "home" ? "Рабочий стол" : menus[keys.indexOf(tab)]}
-              </h1>
-              <p>
-                {tab === "home"
-                  ? "Все путешествия под контролем. Хорошего рабочего дня!"
-                  : tab === "reports"
-                    ? "Продажи и доход по данным CRM. Базовая валюта — белорусский рубль (BYN)."
-                    : tab === "settings"
-                      ? "Команда, воронка и подключения"
-                      : tab === "options"
-                        ? "Подберите путешествие, которое захочется забронировать."
-                        : "Рабочее пространство VIP TOURS"}
-              </p>
-            </div>
-            <div className="heading-actions">
-              {tab === "home" ? (
-                <span className="date-pill">
-                  <CalendarDays size={16} />
-                  {new Date().toLocaleDateString("ru-RU", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })}
-                </span>
-              ) : (
-                keys.indexOf(tab) < 8 && (
-                  <button className="secondary" onClick={exportCurrent}>
-                    <Download size={16} />
-                    Экспорт CSV
+              <div className="heading-actions">
+                {keys.indexOf(tab) === 0 ? (
+                  <span className="date-pill">
+                    <CalendarDays size={16} />
+                    {new Date().toLocaleDateString("ru-RU", {
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                  </span>
+                ) : (
+                  keys.indexOf(tab) < 8 && (
+                    <button className="secondary" onClick={exportCurrent}>
+                      <Download size={16} />
+                      Экспорт CSV
+                    </button>
+                  )
+                )}
+                {[
+                  "clients",
+                  "options",
+                  "bookings",
+                  "payments",
+                  "tasks",
+                ].includes(tab) && (
+                  <button
+                    className="primary"
+                    disabled={!state.user}
+                    onClick={() =>
+                      tab === "bookings"
+                        ? go("options")
+                        : tab === "payments"
+                          ? setModal({ type: "choosePayment" })
+                          : edit(
+                              (
+                                {
+                                  clients: "client",
+                                  options: "option",
+                                  tasks: "task",
+                                } as any
+                              )[tab],
+                            )
+                    }
+                  >
+                    <Plus size={16} />
+                    {
+                      (
+                        {
+                          clients: "Добавить клиента",
+                          options: "Добавить вариант",
+                          bookings: "Выбрать тур",
+                          payments: "Добавить платёж",
+                          tasks: "Новая задача",
+                        } as any
+                      )[tab]
+                    }
                   </button>
-                )
-              )}
-              {["clients", "options", "bookings", "payments", "tasks"].includes(
-                tab,
-              ) && (
-                <button
-                  className="primary"
-                  disabled={!state.user}
-                  onClick={() =>
-                    tab === "bookings"
-                      ? go("options")
-                      : tab === "payments"
-                        ? setModal({ type: "choosePayment" })
-                        : edit(
-                            (
-                              {
-                                clients: "client",
-                                options: "option",
-                                tasks: "task",
-                              } as any
-                            )[tab],
-                          )
-                  }
-                >
-                  <Plus size={16} />
-                  {
-                    (
-                      {
-                        clients: "Добавить клиента",
-                        options: "Добавить вариант",
-                        bookings: "Выбрать тур",
-                        payments: "Добавить платёж",
-                        tasks: "Новая задача",
-                      } as any
-                    )[tab]
-                  }
-                </button>
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )}
           {loading && (
             <div className="loading">
               <RefreshCw size={19} />
@@ -948,7 +1009,7 @@ export default function CRM() {
                       }}
                     >
                       <option value="">Все продукты</option>
-                      {products.map((v) => (
+                      {state.catalog.products.map((v: string) => (
                         <option key={v}>{v}</option>
                       ))}
                     </select>
@@ -998,7 +1059,11 @@ export default function CRM() {
                       <option value="">Все статусы</option>
                       {(tab === "deals"
                         ? [
-                            ...routeStages(product || "Туры", state.stages),
+                            ...steps(
+                              product || "Туры",
+                              state.stages,
+                              state.rules,
+                            ),
                             "В работе (все)",
                           ]
                         : tab === "bookings"
@@ -1084,214 +1149,74 @@ export default function CRM() {
                 </div>
               )}
               {tab === "home" && (
-                <>
-                  <div className="stats">
-                    {[
-                      [
-                        "Заявки в работе",
-                        String(active.length),
-                        "Новых: " +
-                          deals.filter((r) => r.data.status === "Новая заявка")
-                            .length,
-                        "deals",
-                        "В работе (все)",
-                      ],
-                      [
-                        "Объём продаж",
-                        money(totals.sales),
-                        "Стоимость туров · в BYN",
-                        "reports",
-                        "",
-                      ],
-                      [
-                        "Доход агентства",
-                        money(totals.planned),
-                        "Плановый · фактический " + money(totals.actual),
-                        "reports",
-                        "",
-                      ],
-                      [
-                        "Ожидаемые оплаты",
-                        money(totals.balance),
-                        "Остаток по бронированиям",
-                        "bookings",
-                        "Ожидают оплаты",
-                      ],
-                    ].map(([a, b, c, t, s]) => (
-                      <button className="stat" key={a} onClick={() => go(t, s)}>
-                        <div>
-                          {a}
-                          <ArrowUpRight size={17} />
-                        </div>
-                        <strong>{b}</strong>
-                        <small>{c}</small>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="dashboard-grid">
-                    <article className="panel">
-                      <div className="panel-head">
-                        <h2>Воронка продаж</h2>
-                        <button className="link" onClick={() => go("deals")}>
-                          Все заявки ↗
-                        </button>
-                      </div>
-                      <div className="funnel">
-                        {stagesShown.map((s: string) => {
-                          const count = deals.filter(
-                            (r) => r.data.status === s,
-                          ).length;
-                          return (
-                            <div key={s}>
-                              <button onClick={() => go("deals", s)}>
-                                {s}
-                              </button>
-                              <button
-                                className="track"
-                                aria-label={s + ": " + count}
-                                onClick={() => go("deals", s)}
-                              >
-                                <div
-                                  style={{
-                                    width:
-                                      Math.max(
-                                        2,
-                                        (count /
-                                          Math.max(
-                                            1,
-                                            ...stagesShown.map(
-                                              (v: string) =>
-                                                deals.filter(
-                                                  (r) => r.data.status === v,
-                                                ).length,
-                                            ),
-                                          )) *
-                                          100,
-                                      ) + "%",
-                                  }}
-                                />
-                              </button>
-                              <b>{count}</b>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <div className="panel-foot">
-                        Конверсия в завершённые сделки{" "}
-                        <strong>
-                          {deals.length
-                            ? Math.round(
-                                (deals.filter(
-                                  (r) => r.data.status === "Успешно завершена",
-                                ).length /
-                                  deals.length) *
-                                  100,
-                              )
-                            : 0}
-                          %
-                        </strong>
-                      </div>
-                    </article>
-                    <article className="panel">
-                      <div className="panel-head">
-                        <h2>
-                          Фокус на сегодня{" "}
-                          <span className="count">{focus.length}</span>
-                        </h2>
-                        <button
-                          className="link"
-                          onClick={() => go("tasks", "Сегодня")}
-                        >
-                          Все задачи
-                        </button>
-                      </div>
-                      {focus.slice(0, 4).map((r) => (
-                        <div className="task-row" key={r.id}>
-                          <button
-                            aria-label="Выполнить задачу"
-                            className="check"
-                            onClick={() =>
-                              act({
-                                action: "update",
-                                id: r.id,
-                                version: r.version,
-                                data: { ...r.data, status: "Выполнена" },
-                              })
-                            }
-                          />
-                          <button
-                            className="task-text"
-                            onClick={() => detail(r)}
-                          >
-                            {r.data.title}
-                            <small
-                              className={
-                                r.data.due.slice(0, 10) < today()
-                                  ? "overdue"
-                                  : ""
-                              }
-                            >
-                              {day(r.data.due)} · {r.data.due.slice(11, 16)} ·{" "}
-                              {clientName(r)}
-                            </small>
-                          </button>
-                        </div>
-                      ))}
-                      {!focus.length && (
-                        <div className="empty">Все задачи выполнены</div>
-                      )}
-                      <div className="panel-foot">
-                        <button
-                          className="link"
-                          onClick={() => go("tasks", "Просрочены")}
-                        >
-                          Просрочено:{" "}
-                          {
-                            focus.filter(
-                              (r) => r.data.due.slice(0, 10) < today(),
-                            ).length
-                          }
-                        </button>
-                        <button className="link" onClick={() => edit("task")}>
-                          + Добавить задачу
-                        </button>
-                      </div>
-                    </article>
-                  </div>
-                  <article className="panel">
-                    <div className="panel-head">
-                      <h2>Ближайшие путешествия</h2>
-                      <div className="inline-actions">
-                        <button
-                          className="link"
-                          onClick={() => go("bookings", "Ближайшие вылеты")}
-                        >
-                          Вылеты
-                        </button>
-                        <button
-                          className="link"
-                          onClick={() => go("bookings", "Возвращения")}
-                        >
-                          Возвращения →
-                        </button>
-                      </div>
-                    </div>
-                    {table("booking", upcoming.slice(0, 4))}
-                  </article>
-                  <article className="panel spaced">
-                    <div className="panel-head">
-                      <h2>Результаты менеджеров</h2>
-                      <button className="link" onClick={() => go("reports")}>
-                        Подробный отчёт →
-                      </button>
-                    </div>
-                    {rt(perf(bookings, deals))}
-                  </article>
-                </>
+                <Dashboard
+                  {...{
+                    state,
+                    go,
+                    detail,
+                    person,
+                    active,
+                    tasks,
+                    bookings,
+                    deals,
+                    edit,
+                  }}
+                  calendar={() => {
+                    go("tasks");
+                    setView("calendar");
+                  }}
+                />
               )}
               {tab === "clients" && (
                 <article className="panel">
-                  {table("client", filtered("client"))}
+                  <div className="panel-head">
+                    <form
+                      className="inline-actions"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setSearch("");
+                        browse(
+                          String(new FormData(e.currentTarget).get("q") || ""),
+                        );
+                      }}
+                    >
+                      <input
+                        name="q"
+                        placeholder="Поиск по всей базе"
+                        defaultValue={directory.current.q}
+                      />
+                      <button className="secondary">Найти</button>
+                    </form>
+                    <span>
+                      Найдено {state.count} · стр. {state.page + 1}
+                    </span>
+                    <div className="inline-actions">
+                      <button
+                        className="link"
+                        disabled={!state.page}
+                        onClick={() =>
+                          browse(directory.current.q, state.page - 1)
+                        }
+                      >
+                        Назад
+                      </button>
+                      <button
+                        className="link"
+                        disabled={(state.page + 1) * 200 >= state.count}
+                        onClick={() =>
+                          browse(directory.current.q, state.page + 1)
+                        }
+                      >
+                        Дальше
+                      </button>
+                    </div>
+                  </div>
+                  {table(
+                    "client",
+                    filtered("client").filter((r) =>
+                      state.clientIds.includes(r.id),
+                    ),
+                  )}
                 </article>
               )}
               {tab === "deals" &&
@@ -1303,7 +1228,7 @@ export default function CRM() {
                   <div className="board">
                     {[
                       ...new Set([
-                        ...routeStages(product || "Туры", state.stages),
+                        ...steps(product || "Туры", state.stages, state.rules),
                         ...filtered("deal").map((r) => r.data.status),
                       ]),
                     ].map((s: string, i: number) => (
@@ -1508,6 +1433,45 @@ export default function CRM() {
                   )}
                 </>
               )}
+              {["payments", "reports"].includes(tab) &&
+                deals.some((v) => v.data.serviceAccount) && (
+                  <div className="crm-tools spaced">
+                    <article className="panel">
+                      <h2>Расчёты по услугам</h2>
+                      {deals
+                        .filter((v) => v.data.serviceAccount && matches(v))
+                        .map((v) => (
+                          <button
+                            className="thread"
+                            key={v.id}
+                            onClick={() => detail(v)}
+                          >
+                            <strong>
+                              {v.data.product} · {v.data.destination} ·{" "}
+                              {clientName(v)}
+                            </strong>
+                            <span>
+                              Получено{" "}
+                              {money(
+                                v.data.serviceAccount.paid *
+                                  v.data.serviceAccount.rate,
+                              )}{" "}
+                              · остаток{" "}
+                              {money(
+                                v.data.serviceAccount.balance *
+                                  v.data.serviceAccount.rate,
+                              )}{" "}
+                              · возвраты{" "}
+                              {money(
+                                v.data.serviceAccount.returned *
+                                  v.data.serviceAccount.rate,
+                              )}
+                            </span>
+                          </button>
+                        ))}
+                    </article>
+                  </div>
+                )}
               {["bookings", "payments", "reports"].includes(tab) &&
                 siteBookings.length > 0 && (
                   <article className="panel spaced">
@@ -1648,6 +1612,25 @@ export default function CRM() {
                   </article>
                 </>
               )}
+              {tab === "tasks" && (
+                <div className="crm-tools spaced">
+                  <article className="panel">
+                    <h2>Календарь компании</h2>
+                    {state.calendar.length ? (
+                      state.calendar
+                        .filter((v: any) => !owner || owner === v.owner)
+                        .map((v: any) => (
+                          <p key={v.id}>
+                            {v.due.replace("T", " ")} · {v.title} ·{" "}
+                            {person(v.owner)}
+                          </p>
+                        ))
+                    ) : (
+                      <p>Общих событий пока нет.</p>
+                    )}
+                  </article>
+                </div>
+              )}
               {tab === "tasks" &&
                 (view === "calendar" ? (
                   <article className="panel">
@@ -1688,6 +1671,18 @@ export default function CRM() {
                                   weekday: "short",
                                 })}
                               </small>
+                              {state.calendar
+                                .filter(
+                                  (v: any) =>
+                                    !find(v.id) &&
+                                    v.due.startsWith(date) &&
+                                    (!owner || owner === v.owner),
+                                )
+                                .map((v: any) => (
+                                  <small key={v.id}>
+                                    {v.due.slice(11, 16)} · {v.title}
+                                  </small>
+                                ))}
                               {filtered("task")
                                 .filter((r) => r.data.due.slice(0, 10) === date)
                                 .map((r) => (
@@ -1865,27 +1860,7 @@ export default function CRM() {
                     </div>
                   </article>
                   <div className="dashboard-grid spaced">
-                    <article className="panel">
-                      <div className="panel-head">
-                        <h2>Этапы воронки</h2>
-                        {privileged && (
-                          <button
-                            className="link"
-                            onClick={() => setModal({ type: "stages" })}
-                          >
-                            Настроить
-                          </button>
-                        )}
-                      </div>
-                      <div className="inset-note">
-                        {state.stages.map((s: string, i: number) => (
-                          <div className="stage-setting" key={s}>
-                            <span>{i + 1}</span>
-                            {s}
-                          </div>
-                        ))}
-                      </div>
-                    </article>
+                    <SettingsPanel state={state} load={load} />
                     <article className="panel">
                       <div className="panel-head">
                         <h2>Интеграции</h2>

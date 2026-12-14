@@ -33,10 +33,19 @@ export function TravelChat({delay,packages=tours,busTrips:busTours=buses}:{delay
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const ad=params.get("ad_id")||params.get("utm_content");
-    const campaign = [params.get("utm_source"),params.get("utm_medium"),params.get("utm_campaign"),ad?"ad="+ad:null].filter(Boolean).join(" / ").slice(0,160);
-    try { if (campaign) sessionStorage.setItem("vip-campaign",campaign); } catch { /* Optional attribution. */ }
-  },[path]);
+    if(!publicPage)return;
+    const ad=(params.get("ad_id")||params.get("utm_content")||params.get("qr")||params.get("start")||"").slice(0,120);
+    const click=["gclid","yclid","fbclid","ttclid"].find(k=>params.has(k));
+    const label=[params.get("utm_source"),params.get("utm_medium"),params.get("utm_campaign")].filter(Boolean).join(" / ");
+    const campaign = [label.slice(0,ad?154-ad.length:160),ad?"ad="+ad:null].filter(Boolean).join(" / ");
+    try { if (campaign||click) {
+      sessionStorage.setItem("vip-campaign",campaign||"Неизвестно");
+      const touches=JSON.parse(sessionStorage.getItem("vip-touches")||"[]");
+      const item={campaign:campaign||"Неизвестно",click:click?(click+"="+params.get(click)).slice(0,150):"",qr:(params.get("qr")||"").slice(0,80),at:new Date().toISOString()};
+      if(touches.at(-1)?.campaign!==item.campaign||touches.at(-1)?.click!==item.click||touches.at(-1)?.qr!==item.qr)touches.push(item);
+      sessionStorage.setItem("vip-touches",JSON.stringify(touches.length>12?[touches[0],...touches.slice(-11)]:touches));
+    } } catch { /* Optional attribution. */ }
+  },[path,publicPage]);
 
   useEffect(() => {
     if (!publicPage || open || !delay) return;

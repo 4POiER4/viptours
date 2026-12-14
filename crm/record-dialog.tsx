@@ -8,7 +8,10 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { work } from "./panels";
-import { channels, relevant, routeStages, lost } from "./products";
+import { Service } from "./service";
+import { Profile } from "./office";
+import { getFlow, steps } from "./rules";
+import { channels, relevant, lost } from "./products";
 import { requestStatusLabels } from "@/lib/stage-data";
 import { fields } from "@/crm/fields";
 import { money, day, today, finance } from "@/crm/model";
@@ -57,7 +60,7 @@ export default function RecordDialog(p: any) {
   const records = state.records,
     current = modal?.id ? find(modal.id) : null,
     base = (kind: string) => records.filter((r: any) => r.kind === kind),
-    privileged = state.user?.role !== "Менеджер";
+    privileged = ["Администратор", "Руководитель"].includes(state.user?.role);
   async function submit(e: any) {
     e.preventDefault();
     const payload: any = {
@@ -280,7 +283,19 @@ export default function RecordDialog(p: any) {
                           })
                         }
                       >
-                        {opts?.map((o) => (
+                        {(key === "product"
+                          ? state.catalog.products
+                          : key === "source"
+                            ? [
+                                ...new Set(
+                                  [
+                                    ...state.catalog.sources,
+                                    draft.source,
+                                  ].filter(Boolean),
+                                ),
+                              ]
+                            : opts
+                        )?.map((o: string) => (
                           <option key={o}>{o}</option>
                         ))}
                       </select>
@@ -306,6 +321,33 @@ export default function RecordDialog(p: any) {
                     )}
                   </label>
                 ))}
+              {modal.kind === "deal" &&
+                getFlow(state.rules, draft.product)?.fields.map((k) => (
+                  <label key={k}>
+                    {k}
+                    <input
+                      value={draft.custom?.[k] || ""}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          custom: { ...draft.custom, [k]: e.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              {modal.kind === "task" && privileged && !client && !parent && (
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={!!draft.shared}
+                    onChange={(e) =>
+                      setDraft({ ...draft, shared: e.target.checked })
+                    }
+                  />
+                  Название и время видны всей компании
+                </label>
+              )}
               {modal.kind === "user" && (
                 <label className="checkbox-label">
                   <input
@@ -441,6 +483,13 @@ export default function RecordDialog(p: any) {
                 <p>
                   {current.data.terms} {current.data.family}
                 </p>
+                <Profile
+                  key={current.id}
+                  state={state}
+                  r={current}
+                  load={load}
+                  detail={detail}
+                />
                 <details>
                   <summary>Согласия на рекламу</summary>
                   {channels.map((channel) => (
@@ -560,7 +609,9 @@ export default function RecordDialog(p: any) {
                 <h3>История общения</h3>
                 {(current.data.communications || []).map((n: any) => (
                   <div className="history" key={n.id}>
-                    <small>{new Date(n.date).toLocaleString("ru-RU")}</small>
+                    <small>
+                      {new Date(n.date).toLocaleString("ru-RU")} · {n.author}
+                    </small>
                     {n.text}
                   </div>
                 ))}
@@ -600,6 +651,76 @@ export default function RecordDialog(p: any) {
                   >
                     Сменить ответственного
                   </button>
+                )}
+                <div className="inline-actions">
+                  {current.data.firstReply ? (
+                    <small>
+                      Первый ответ ·{" "}
+                      {new Date(current.data.firstReply).toLocaleString(
+                        "ru-RU",
+                      )}{" "}
+                      ·{" "}
+                      {Math.ceil(
+                        (Date.parse(current.data.firstReply) -
+                          Date.parse(current.created)) /
+                          60000,
+                      )}{" "}
+                      мин
+                    </small>
+                  ) : (
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        const channel = prompt(
+                          "Укажите канал фактического ответа клиенту",
+                        );
+                        if (channel)
+                          void act({
+                            action: "answered",
+                            id: current.id,
+                            version: current.version,
+                            channel,
+                          });
+                      }}
+                    >
+                      Отметить первый ответ
+                    </button>
+                  )}
+                </div>
+                <p>
+                  {current.data.supplier} {current.data.confirmation}
+                </p>
+                {Object.entries(current.data.custom || {}).map(([k, v]) => (
+                  <p key={k}>
+                    {k} · {String(v)}
+                  </p>
+                ))}
+                <p>
+                  {current.data.source} · {current.data.campaign}{" "}
+                  {current.data.format} {current.data.promo}
+                </p>
+                {current.data.confirmedSources?.length > 0 && (
+                  <p>
+                    По меткам объявлений ·{" "}
+                    {current.data.confirmedSources.join(" → ")}
+                  </p>
+                )}
+                {current.data.touches?.length > 0 && (
+                  <details>
+                    <summary>
+                      Путь клиента · {current.data.touches.length}
+                    </summary>
+                    {current.data.touches.map((v: any, i: number) => (
+                      <p key={i}>
+                        {i === 0
+                          ? "Первое"
+                          : i === current.data.touches.length - 1
+                            ? "Последнее"
+                            : "Касание"}{" "}
+                        · {v.at} · {v.campaign} · {v.click} · {v.qr}
+                      </p>
+                    ))}
+                  </details>
                 )}
                 {current.web && (
                   <div className="warning">
@@ -709,13 +830,14 @@ export default function RecordDialog(p: any) {
                           })
                     }
                   >
-                    {routeStages(current.data.product, state.stages).map(
+                    {steps(current.data.product, state.stages, state.rules).map(
                       (s: string) => (
                         <option key={s}>{s}</option>
                       ),
                     )}
                   </select>
                 </label>
+                <Service key={current.id} r={current} act={act} busy={busy} />
                 {current.data.reason && (
                   <div className="warning">
                     Причина отказа: {current.data.reason}

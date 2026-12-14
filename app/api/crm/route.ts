@@ -7,7 +7,16 @@ import {
   db,
   leadership,
 } from "@/crm/access";
-import { products, routeStages, lost, phoneKey } from "@/crm/products";
+import {
+  initial,
+  steps,
+  standard,
+  catalog,
+  getFlow,
+  type Rules,
+} from "@/crm/rules";
+import { config } from "@/crm/access";
+import { lost, phoneKey } from "@/crm/products";
 import { syncIntake, webDetails } from "@/crm/intake";
 import { STAGES, BOOKING_STATUSES, finance, round, today } from "@/crm/model";
 
@@ -25,7 +34,8 @@ export async function record(id: string, user: any, kind?: string) {
   );
   if (
     !r ||
-    user.role === "Маркетолог" ||
+    (user.role === "Маркетолог" &&
+      (r.owner !== user.id || r.kind !== "task" || r.parent || r.client)) ||
     (user.role === "Менеджер" && r.owner !== user.id)
   )
     fail(404, "Запись не найдена или недоступна");
@@ -55,6 +65,12 @@ const clientSchema = z.object({
   terms: text.default(""),
   city: text.default(""),
   family: text.default(""),
+  anniversary: z.union([date, z.literal("")]).optional(),
+  visaUntil: z.union([date, z.literal("")]).optional(),
+  policyUntil: z.union([date, z.literal("")]).optional(),
+  contacts: text.optional(),
+  profileCorrection: text.optional(),
+  basis: text.optional(),
   birthday: z.union([date, z.literal("")]).default(""),
   phone: text.refine(
     (v) => !v || v.replace(/\D/g, "").length >= 9,
@@ -71,10 +87,12 @@ const clientSchema = z.object({
     .default([]),
 });
 const dealSchema = z.object({
-  product: z
-    .string()
-    .refine((v) => products.includes(v))
-    .default("Туры"),
+  product: required.default("Туры"),
+  supplier: text.optional(),
+  confirmation: text.optional(),
+  directCost: z.union([z.literal(""), num]).optional(),
+  commission: z.union([z.literal(""), num]).optional(),
+  custom: z.record(z.string().max(80), text).optional(),
   destination: required,
   departure: text,
   start: z.union([date, z.literal("")]),
@@ -115,6 +133,7 @@ const optionSchema = z.object({
   rate,
 });
 const taskSchema = z.object({
+  shared: z.boolean().default(false),
   type: z.enum(["Задача", "Встреча", "Событие"]).default("Задача"),
   repeat: z
     .enum(["Нет", "Каждый день", "Каждую неделю", "Каждый месяц"])
@@ -151,6 +170,29 @@ const schemas: any = {
   task: taskSchema,
   booking: bookingSchema,
 };
+async function checkStage(data: any, status: string) {
+  const rules = await config<Rules>("rules", initial);
+  if (
+    !catalog(rules).products.includes(data.product) ||
+    !steps(data.product, await stages(), rules).includes(status)
+  )
+    fail(400, "Проверьте продукт и этап");
+  const flow = getFlow(rules, data.product);
+  for (const entry of flow?.required || []) {
+    if (entry.stage !== status) continue;
+    const key = entry.field;
+    const value = Object.hasOwn(standard, key) ? data[key] : data.custom?.[key];
+    if (!value)
+      fail(
+        400,
+        "Для этапа «" +
+          status +
+          "» заполните поле «" +
+          (standard[key] || key) +
+          "»",
+      );
+  }
+}
 function validateDates(data: any) {
   if ("phone" in data && !data.phone && !data.email && !data.unp)
     fail(400, "Укажите телефон, email или УНП");
@@ -230,6 +272,23 @@ async function save(
       ),
     auditStatement(u, r.id, owner, action, details, token),
   ];
+  if (r.kind === "client") {
+    for (const channel of [
+      "Email",
+      "WhatsApp",
+      "Viber",
+      "Instagram",
+      "Telegram",
+    ])
+      if (!data.consent?.[channel]?.allow)
+        statements.push(
+          db()
+            .prepare(
+              "UPDATE crm_letters SET state='Контакт изменён' WHERE client=? AND channel=? AND state='Подготовлено' AND EXISTS(SELECT 1 FROM records WHERE id=? AND token=?)",
+            )
+            .bind(r.id, channel, r.id, token),
+        );
+  }
   if (
     r.kind === "deal" &&
     r.data.reference?.startsWith("VT-") &&
@@ -269,8 +328,19 @@ async function save(
     data.repeat !== "Нет"
   ) {
     const due = new Date(data.due.slice(0, 16) + "Z");
-    if (data.repeat === "Каждый месяц") due.setUTCMonth(due.getUTCMonth() + 1);
-    else
+    if (data.repeat === "Каждый месяц") {
+      const dom = due.getUTCDate();
+      due.setUTCDate(1);
+      due.setUTCMonth(due.getUTCMonth() + 1);
+      due.setUTCDate(
+        Math.min(
+          dom,
+          new Date(
+            Date.UTC(due.getUTCFullYear(), due.getUTCMonth() + 1, 0),
+          ).getUTCDate(),
+        ),
+      );
+    } else
       due.setUTCDate(
         due.getUTCDate() + (data.repeat === "Каждую неделю" ? 7 : 1),
       );
@@ -303,6 +373,10 @@ async function save(
     data.status === "Поездка завершена" &&
     r.data.status !== "Поездка завершена"
   ) {
+    await checkStage(
+      (await record(r.parent, u, "deal")).data,
+      "Успешно завершена",
+    );
     statements.push(
       db()
         .prepare(
@@ -325,7 +399,7 @@ async function save(
   return record(r.id, u);
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const u = await employee(),
       all = leadership(u),
@@ -333,14 +407,102 @@ export async function GET() {
     if (!marketing) await syncIntake();
     const where = all ? "" : marketing ? " WHERE 0" : " WHERE owner=?";
     const args = all || marketing ? [] : [u.id];
-    const rows = await db()
+    const params = new URL(req.url).searchParams;
+    const search = (params.get("q") || "").trim().toLowerCase().slice(0, 120);
+    const page = Math.min(
+      10000,
+      Math.max(0, parseInt(params.get("page") || "0") || 0),
+    );
+    const rules = await config<Rules>("rules", initial);
+    const searchWhere = search
+      ? " AND (instr(json_extract(data,'$.lookup'),?) OR instr(lower(data),?) OR instr(data,?) OR instr(phone,?))"
+      : "";
+    const terms = search
+      ? [
+          search,
+          search,
+          search[0].toUpperCase() + search.slice(1),
+          phoneKey(search) || "x",
+        ]
+      : [];
+    const clientWhere =
+      " WHERE kind='client' " +
+      (all ? "" : marketing ? " AND 0" : " AND owner=?") +
+      searchWhere;
+    const rows = marketing
+      ? await db()
+          .prepare(
+            "SELECT * FROM records WHERE kind='task' AND owner=? AND parent IS NULL AND client IS NULL ORDER BY created DESC LIMIT 3000",
+          )
+          .bind(u.id)
+          .all()
+      : await db()
+          .prepare(
+            "SELECT * FROM records" +
+              (where ? where + " AND " : " WHERE ") +
+              "kind!='client' ORDER BY created DESC LIMIT 3000",
+          )
+          .bind(...args)
+          .all();
+    const clients = await db()
       .prepare(
-        "SELECT * FROM records" + where + " ORDER BY created DESC LIMIT 3000",
+        "SELECT * FROM records" +
+          clientWhere +
+          " ORDER BY created DESC,id LIMIT 200 OFFSET ?",
       )
-      .bind(...args)
+      .bind(...args, ...terms, page * 200)
       .all();
+    const count = await db()
+      .prepare("SELECT count(*) n FROM records" + clientWhere)
+      .bind(...args, ...terms)
+      .first("n");
+    const ids = new Set(rows.results.map((r) => r.client).filter(Boolean));
+    for (const c of clients.results) ids.delete(c.id);
+    const related = ids.size
+      ? await db()
+          .prepare(
+            "SELECT * FROM records WHERE kind='client' AND id IN (SELECT value FROM json_each(?))" +
+              (all ? "" : " AND owner=?"),
+          )
+          .bind(JSON.stringify([...ids]), ...args)
+          .all()
+      : null;
+    const calendar = await db()
+      .prepare(
+        "SELECT id,owner,json_extract(data,'$.title') title,json_extract(data,'$.due') due,json_extract(data,'$.type') type FROM records WHERE kind='task' AND json_extract(data,'$.shared')=1 AND json_extract(data,'$.status')='Открыта' ORDER BY due LIMIT 500",
+      )
+      .all();
+    const dates = marketing
+      ? []
+      : (
+          await db()
+            .prepare(
+              "SELECT id,owner,kind,json_extract(data,'$.name') name,json_extract(data,'$.birthday') birthday,json_extract(data,'$.anniversary') anniversary,json_extract(data,'$.visaUntil') visaUntil,json_extract(data,'$.policyUntil') policyUntil FROM records WHERE kind='client' AND (json_extract(data,'$.birthday')>'' OR json_extract(data,'$.anniversary')>'' OR json_extract(data,'$.visaUntil')>'' OR json_extract(data,'$.policyUntil')>'')" +
+                (all ? "" : " AND owner=?"),
+            )
+            .bind(...args)
+            .all()
+        ).results;
+    const waiting = marketing
+      ? []
+      : (
+          await db()
+            .prepare(
+              "SELECT m.conversation,min(m.created_at) at FROM channel_messages m LEFT JOIN crm_threads t ON m.conversation=t.conversation WHERE m.state IN ('new','taken') AND NOT EXISTS(SELECT 1 FROM channel_messages r WHERE r.conversation=m.conversation AND r.created_at>=m.created_at AND r.state IN ('reply','end'))" +
+                (all ? "" : " AND t.owner=?") +
+                " GROUP BY m.conversation LIMIT 500",
+            )
+            .bind(...args)
+            .all()
+        ).results;
     const logs = await db()
-      .prepare("SELECT * FROM audit" + where + " ORDER BY date DESC LIMIT 500")
+      .prepare(
+        "SELECT * FROM audit" +
+          (all || marketing
+            ? where
+            : " WHERE owner=? AND EXISTS(SELECT 1 FROM records r WHERE r.id=audit.record AND r.owner=audit.owner)") +
+          " ORDER BY date DESC LIMIT 500",
+      )
       .bind(...args)
       .all();
     const docs = await db()
@@ -357,11 +519,23 @@ export async function GET() {
     const users = await db()
       .prepare("SELECT id,name,role,active FROM (" + availableEmployees + ")")
       .all();
-    const records = rows.results.map(unpack);
+    const records = [
+      ...rows.results,
+      ...clients.results,
+      ...(related?.results || []),
+    ].map(unpack);
     await webDetails(records);
     return Response.json(
       {
         user: u,
+        waiting,
+        rules,
+        catalog: catalog(rules),
+        calendar: calendar.results,
+        dates,
+        clientIds: clients.results.map((c) => c.id),
+        page,
+        count,
         records,
         users: users.results,
         audit: logs.results,
@@ -413,7 +587,17 @@ export async function POST(req: Request) {
     const b: any = await req.json();
     if (!b || typeof b.action !== "string") fail(400, "Не указано действие");
     const d = db();
-    if (u.role === "Маркетолог") fail(403, "Продажи доступны отделу продаж");
+    if (
+      u.role === "Маркетолог" &&
+      !(
+        (b.action === "create" &&
+          b.kind === "task" &&
+          !b.parent &&
+          !b.client) ||
+        ["update", "delete"].includes(b.action)
+      )
+    )
+      fail(403, "Продажи доступны отделу продаж");
     if (b.action === "stages") {
       if (u.role === "Менеджер") fail(403, "Недостаточно прав");
       const values = z.array(required.max(60)).min(3).max(15).parse(b.data);
@@ -459,10 +643,20 @@ export async function POST(req: Request) {
     if (b.action === "create") {
       const kind = z.enum(["client", "deal", "option", "task"]).parse(b.kind);
       const data = schemas[kind].parse(b.data);
+      if (kind === "deal") await checkStage(data, data.status);
+      if (kind === "client")
+        data.lookup = [data.name, data.company, data.city]
+          .join(" ")
+          .toLowerCase();
+      if (
+        kind === "task" &&
+        data.shared &&
+        (!leadership(u) || b.client || b.parent)
+      )
+        fail(403, "Общее событие создаёт руководитель без привязки к клиенту");
       validateDates(data);
-      let owner =
-        u.role === "Менеджер" ? u.id : required.parse(b.owner || u.id);
-      await assignee(owner);
+      let owner = !leadership(u) ? u.id : required.parse(b.owner || u.id);
+      if (u.role !== "Маркетолог") await assignee(owner);
       let client = null,
         parent = null;
       if (kind === "deal") {
@@ -545,7 +739,35 @@ export async function POST(req: Request) {
       await auditStatement(u, r.id, r.owner, "Связь с клиентом", c.id).run();
       return Response.json({ ok: true });
     }
+    if (b.action === "answered" && r.kind === "deal" && !r.data.firstReply)
+      return Response.json(
+        await save(
+          u,
+          r,
+          { ...r.data, firstReply: new Date().toISOString() },
+          "Первый ответ",
+          required.parse(b.channel),
+        ),
+      );
     if (b.action === "delete") {
+      if (
+        r.kind === "client" &&
+        (!leadership(u) ||
+          (await d
+            .prepare(
+              "SELECT 1 FROM crm_threads WHERE client=? UNION ALL SELECT 1 FROM config WHERE id=? UNION ALL SELECT 1 FROM crm_letters WHERE client=? UNION ALL SELECT 1 FROM crm_coupons WHERE client=?",
+            )
+            .bind(r.id, "rel:" + r.id, r.id, r.id)
+            .first()))
+      )
+        fail(
+          403,
+          "Нужны права руководителя и отсутствие связей, диалогов, рассылок и купонов",
+        );
+      if (r.kind === "task" && r.data.shared && !leadership(u))
+        fail(403, "Общий календарь ведёт руководитель");
+      if (r.data.serviceAccount)
+        fail(400, "Сделка с расчётами сохраняется в истории");
       if (r.data.reference || r.data.agencyId)
         fail(400, "Запись связана с сайтом и сохраняется в истории");
       if (r.kind === "booking")
@@ -564,6 +786,20 @@ export async function POST(req: Request) {
         d
           .prepare("DELETE FROM records WHERE id=? AND token=?")
           .bind(r.id, token),
+        ...(r.kind === "client"
+          ? [
+              d
+                .prepare(
+                  "UPDATE crm_queue SET payload='{}',previous=NULL WHERE target=? AND NOT EXISTS(SELECT 1 FROM records WHERE id=?)",
+                )
+                .bind(r.id, r.id),
+              d
+                .prepare(
+                  "UPDATE audit SET details='Сведения удалены' WHERE record=? AND NOT EXISTS(SELECT 1 FROM records WHERE id=?)",
+                )
+                .bind(r.id, r.id),
+            ]
+          : []),
       ]);
       if (!result[0].meta.changes) fail(409, "Запись была изменена");
       return Response.json({ ok: true });
@@ -605,11 +841,103 @@ export async function POST(req: Request) {
       ]);
       return Response.json({ ok: true });
     }
+    if (b.action === "service" || b.action === "settle") {
+      if (
+        r.kind !== "deal" ||
+        r.data.product === "Туры" ||
+        r.data.reference?.startsWith("BR-") ||
+        !r.client
+      )
+        fail(400, "Используйте расчёты связанной брони или укажите клиента");
+      if (
+        await d
+          .prepare("SELECT 1 FROM records WHERE kind='booking' AND parent=?")
+          .bind(r.id)
+          .first()
+      )
+        fail(400, "Используйте расчёты брони");
+      let account = r.data.serviceAccount;
+      let message = "";
+      if (b.action === "service") {
+        const v = z
+          .object({ price: num.positive(), discount: num, rate })
+          .parse(b.data);
+        if (
+          account?.entries?.length ||
+          v.discount >= v.price ||
+          (r.data.currency === "BYN" && v.rate !== 1)
+        )
+          fail(400, "Проверьте цену, курс и ранее внесённые операции");
+        const net = round(v.price - v.discount);
+        if (net <= 0) fail(400, "Проверьте итог");
+        account = {
+          ...v,
+          net,
+          currency: r.data.currency,
+          entries: [],
+          paid: 0,
+          returned: 0,
+          balance: net,
+          gross: round(net * v.rate),
+        };
+        message = "Стоимость " + net + " " + account.currency;
+      } else {
+        const p = z
+          .object({
+            type: z.enum(["Поступление", "Возврат"]),
+            date,
+            amount: num.positive(),
+            basis: required.max(240),
+          })
+          .parse(b.data);
+        if (!account || p.date > today() || round(p.amount) !== p.amount)
+          fail(400, "Проверьте дату и сумму");
+        const refund = p.type === "Возврат";
+        const paid = round(account.paid + (refund ? -p.amount : p.amount));
+        if (
+          paid < 0 ||
+          paid > account.net ||
+          (!refund && lost.includes(r.data.status))
+        )
+          fail(400, "Сумма превышает доступный остаток или сделка закрыта");
+        account = {
+          ...account,
+          entries: [
+            ...account.entries,
+            { ...p, actor: u.name, at: new Date().toISOString() },
+          ],
+          paid,
+          balance: round(account.net - paid),
+          returned: round(account.returned + (refund ? p.amount : 0)),
+        };
+        message = p.type + " " + p.amount + " " + account.currency;
+      }
+      return Response.json(
+        await save(
+          u,
+          r,
+          { ...r.data, serviceAccount: account },
+          "Расчёты по услуге",
+          message,
+        ),
+      );
+    }
     if (b.action === "stage") {
       if (r.kind !== "deal") fail(400, "Ожидалась заявка");
       const status = required.parse(b.status);
-      if (!routeStages(r.data.product, await stages()).includes(status))
-        fail(400, "Неизвестный этап");
+      await checkStage(r.data, status);
+      if (
+        r.data.serviceAccount &&
+        status === "Успешно завершена" &&
+        r.data.serviceAccount.balance > 0
+      )
+        fail(400, "Проверьте остаток оплаты за услугу");
+      if (
+        r.data.serviceAccount &&
+        lost.includes(status) &&
+        r.data.serviceAccount.paid > 0
+      )
+        fail(400, "Сначала внесите возврат");
       if (
         lost.includes(status) &&
         (await d
@@ -671,7 +999,11 @@ export async function POST(req: Request) {
         fail(400, "Срок предложения истёк. Обновите вариант тура.");
       const deal = await record(r.parent, u, "deal");
       const client = await record(r.client, u, "client");
-      if (deal.data.status === "Отказ") fail(400, "Заявка закрыта с отказом");
+      if (deal.data.serviceAccount || deal.data.reference?.startsWith("BR-"))
+        fail(400, "По сделке уже ведутся отдельные расчёты");
+      await checkStage(deal.data, "Бронирование");
+      if (lost.includes(deal.data.status))
+        fail(400, "Заявка закрыта с отказом");
       const id = "booking-" + r.id;
       const data = {
         ...r.data,
@@ -786,12 +1118,39 @@ export async function POST(req: Request) {
     if (b.action === "update") {
       let data = schemas[r.kind].parse(b.data);
       validateDates(data);
-      if (r.kind === "client")
-        data = { ...r.data, ...data, communications: r.data.communications };
+      if (r.kind === "client") {
+        data = {
+          ...r.data,
+          ...data,
+          communications: r.data.communications,
+          lookup: [data.name, data.company, data.city].join(" ").toLowerCase(),
+        };
+        for (const [key, related] of [
+          ["phone", ["Viber", "WhatsApp"]] as const,
+          ["email", ["Email"]] as const,
+        ]) {
+          if (r.data[key] === data[key]) continue;
+          if (data.verified) delete data.verified[key];
+          for (const channel of related)
+            if (data.consent) delete data.consent[channel];
+        }
+      }
+      if (
+        r.kind === "task" &&
+        (data.shared || r.data.shared) &&
+        (!leadership(u) || r.client || r.parent)
+      )
+        fail(403, "Изменение общего календаря доступно руководителю");
       if (r.kind === "deal") {
         data = { ...r.data, ...data };
+        if (
+          r.data.serviceAccount &&
+          (data.product !== r.data.product || data.currency !== r.data.currency)
+        )
+          fail(400, "Валюта и продукт зафиксированы расчётами");
         data.status = r.data.status;
         data.reason = r.data.reason;
+        await checkStage(data, data.status);
       }
       if (r.kind === "booking") {
         data.payments = r.data.payments;
@@ -871,6 +1230,7 @@ export async function POST(req: Request) {
                 id: crypto.randomUUID(),
                 date: new Date().toISOString(),
                 text: note,
+                author: u.name,
               },
             ],
           },
