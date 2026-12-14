@@ -82,7 +82,7 @@ async function offerDetails(data: ApplicationQuote, catalog: CatalogSettings) {
     }
     case "custom": {
       if (data.to < data.from) throw new StageError("Дата окончания должна быть позже даты начала или совпадать с ней.");
-      return { slug: "custom", name: data.journey === "tour" ? "Индивидуальный тур" : "Индивидуальная экскурсия", destination: data.place, date: data.from, nights: 0, adults: data.adults, children: data.children, price: 0, details: `Период до ${data.to}. ${data.budget ? `Бюджет ${data.budget} BYN. ` : ""}${data.notes}` };
+      return { slug: data.journey === "tour" ? "custom" : "custom-excursion", name: data.journey === "tour" ? "Индивидуальный тур" : "Индивидуальная экскурсия", destination: data.place, date: data.from, nights: 0, adults: data.adults, children: data.children, price: 0, details: `Период до ${data.to}. ${data.budget ? `Бюджет ${data.budget} BYN. ` : ""}${data.notes}` };
     }
     case "feedback": return { slug: "feedback", name: "Обращение в VIP TOURS", destination: "", date: "", nights: 0, adults: 1, children: 0, price: 0, details: data.message };
     case "flight": {

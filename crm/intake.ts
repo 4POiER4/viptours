@@ -35,6 +35,7 @@ type Lead = {
   name: string;
   contact: string;
   subject: string;
+  slug: string;
   service: string;
   destination: string;
   departure: string;
@@ -50,8 +51,8 @@ type Lead = {
   details: string;
   dialog: string;
 };
-export const webQuery = `SELECT reference,name,contact,tour_name subject,service,destination,departure,adults,children,nights,total_byn amount,source,campaign,agency_id agency,promo,created_at created,details,dialog FROM tour_requests
- UNION ALL SELECT reference,json_extract(travelers,'$[0]'),contact,name,kind,route,departure,participants,0,0,price,source,campaign,agency_id,promo,created_at,fare,'' FROM stage_reservations`;
+export const webQuery = `SELECT reference,name,contact,tour_name subject,service,destination,departure,adults,children,nights,total_byn amount,source,campaign,agency_id agency,promo,created_at created,details,dialog,tour_slug slug FROM tour_requests
+ UNION ALL SELECT reference,json_extract(travelers,'$[0]'),contact,name,kind,route,departure,participants,0,0,price,source,campaign,agency_id,promo,created_at,fare,'',offer FROM stage_reservations`;
 const trail = z
   .array(
     z.object({
@@ -103,7 +104,12 @@ export async function syncIntake(
       (l.contact.includes("@") ? l.contact.trim().toLowerCase() : "");
     const phone = company?.phone ?? (email ? "" : l.contact);
     const number = phoneKey(phone);
-    const product = categories[l.service] ?? "Обращения";
+    // Older individual requests shared one slug for both journeys.
+    const excursion =
+      l.service === "custom" &&
+      (l.slug === "custom-excursion" ||
+        (l.slug === "custom" && l.subject === "Индивидуальная экскурсия"));
+    const product = excursion ? categories.excursion : (categories[l.service] ?? "Обращения");
     const parts = l.campaign.split(" / ");
     const choices = ads.filter(
       (a) =>
