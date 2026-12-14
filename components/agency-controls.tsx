@@ -25,6 +25,9 @@ export function AgencyRegistration({ preview }: { preview: boolean }) {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    // Browsers include an empty file part even when no optional files were selected.
+    const extra = event.currentTarget.querySelector<HTMLInputElement>('input[name="attachments"]');
+    if (!extra?.files?.length) form.delete("attachments");
     setBusy(true); setError("");
     try {
       const response = await fetch("/api/agency/register", { method: "POST", body: form });

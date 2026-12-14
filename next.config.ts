@@ -16,7 +16,10 @@ const nextConfig: NextConfig = {
         { key: "X-Robots-Tag", value: "noindex, nofollow" },
         { key: "Referrer-Policy", value: "no-referrer" },
       ],
-    }];
+    }, ...["/admin", "/admin/content", "/admin/reports", "/agents/cabinet"].map(source => ({
+      source,
+      headers: [{ key: "Referrer-Policy", value: "same-origin" }],
+    }))];
   },
 };
 

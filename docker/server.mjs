@@ -52,7 +52,9 @@ function proxy(req, res, url) {
     const responseHeaders = Object.fromEntries(Object.entries(reply.headers).filter(([key]) => !hopByHop.has(key)));
     if (/^\/(admin|agents|orders|request-status|selections|api)(\/|$)/.test(url.pathname)) {
       responseHeaders["cache-control"] = "private, no-store";
-      responseHeaders["referrer-policy"] = "no-referrer";
+      // Native logout forms need the original Origin on same-site POSTs.
+      responseHeaders["referrer-policy"] = /^\/(admin(?:\/content|\/reports)?|agents\/cabinet)\/?$/.test(url.pathname)
+        ? "same-origin" : "no-referrer";
     }
     if (responseHeaders.location?.startsWith(upstream.origin + "/")) {
       responseHeaders.location = responseHeaders.location.slice(upstream.origin.length);
