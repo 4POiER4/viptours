@@ -20,5 +20,5 @@ COPY --from=build /app/scripts/sites-env.mjs /app/scripts/tool-environment.mjs /
 COPY --from=build /app/docker/ /app/docker/
 RUN mkdir -p /data /backups /app/dist/server/.wrangler && chown node:node /data /backups /app/dist/server/.wrangler
 USER node
-EXPOSE 8080
+EXPOSE 8080 8443
 CMD ["node", "docker/server.mjs"]

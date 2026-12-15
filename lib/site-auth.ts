@@ -69,7 +69,7 @@ export async function limitAttempt(request: Request, action: string, email?: str
     const [row] = await db.insert(siteLoginLimits).values({ key, hits: 1, until: now + limitSeconds })
       .onConflictDoUpdate({ target: siteLoginLimits.key, set: { hits: sql`${siteLoginLimits.hits} + 1` } })
       .returning({ hits: siteLoginLimits.hits });
-    if (row.hits > (index === 0 ? 45 : 10)) throw new StageError("Слишком много попыток. Попробуйте через 15 минут.", 429);
+    if (row.hits > (index === 0 ? 45 : 10)) throw new StageError(action.startsWith("public-") ? "Слишком много заявок с этого адреса. Повторите попытку через 15 минут." : "Слишком много попыток. Попробуйте через 15 минут.", 429);
   }
 }
 

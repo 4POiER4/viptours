@@ -121,7 +121,7 @@ export function csv(rows: any[], filename: string) {
   if (!rows.length) return;
   const esc = (v: any) => {
     let s = String(v ?? "");
-    if (/^[=+@-]/.test(s)) s = "'" + s;
+    if (/^[\p{White_Space}\p{Cf}]*[=+@-]|^[\t\r\n]/u.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   };
   const a = document.createElement("a");

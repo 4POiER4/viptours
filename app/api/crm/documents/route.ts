@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { employee, ApiError, leadership } from "@/crm/access";
 import { record, error } from "../route";
+import { readBody } from "@/lib/stage-api";
+import { StageError } from "@/lib/stage-error";
 async function documentKey() {
   if (!env.CRM_FILE_KEY)
     throw new ApiError(503, "Требуется ключ хранилища документов");
@@ -73,9 +75,18 @@ export async function POST(req: Request) {
     )
       throw new ApiError(403, "Запрос запрещён");
     const u = await employee();
-    if (Number(req.headers.get("content-length")) > 11 * 1024 * 1024)
-      throw new ApiError(413, "Максимальный размер файла — 10 МБ");
-    const f = await req.formData();
+    const contentType = req.headers.get("content-type");
+    if (!contentType?.toLowerCase().startsWith("multipart/form-data;"))
+      throw new ApiError(415, "Отправьте документ из формы CRM");
+    let f: FormData;
+    try {
+      const body = await readBody(req, 11 * 1024 * 1024);
+      f = await new Response(body, { headers: { "Content-Type": contentType } }).formData();
+    } catch (problem) {
+      if (problem instanceof StageError && problem.status === 413)
+        throw new ApiError(413, "Максимальный размер файла — 10 МБ");
+      throw new ApiError(400, "Не удалось прочитать форму документа");
+    }
     const r = await record(String(f.get("booking")), u, "booking");
     if (f.get("personal") === "true" && !leadership(u))
       throw new ApiError(403, "Доступ к личным документам ограничен");

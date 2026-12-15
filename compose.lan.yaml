@@ -3,5 +3,18 @@ services:
     environment:
       VIPTOURS_LAN_IP: "${VIPTOURS_LAN_IP:?Set a private IPv4 address}"
       VIPTOURS_LAN_PORT: "${VIPTOURS_LAN_PORT:-8091}"
+      VIPTOURS_ADMIN_TOTP_SECRET: "${VIPTOURS_ADMIN_TOTP_SECRET:?Configure the administrator TOTP seed}"
     ports:
-      - "${VIPTOURS_LAN_IP:?Set a private IPv4 address}:${VIPTOURS_LAN_PORT:-8091}:8080"
+      - "${VIPTOURS_LAN_IP:?Set a private IPv4 address}:${VIPTOURS_LAN_PORT:-8091}:8443"
+    secrets:
+      - viptours_tls_cert
+      - viptours_tls_key
+      - viptours_backup_key
+
+secrets:
+  viptours_tls_cert:
+    file: "${VIPTOURS_TLS_CERT_FILE:?Set the path to the trusted TLS certificate}"
+  viptours_tls_key:
+    file: "${VIPTOURS_TLS_KEY_FILE:?Set the TLS private key file path}"
+  viptours_backup_key:
+    file: "${VIPTOURS_BACKUP_KEY_FILE:?Set the separate backup encryption key file path}"

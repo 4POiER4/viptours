@@ -7,7 +7,7 @@ import { activeCouponList, catalogDocuments, catalogVisas, catalogExcursions, ex
 import { hotels as defaults } from "@/lib/hotels";
 import { postStage } from "./checkout-tools";
 
-type Section = keyof typeof contentSections;
+type Section = Exclude<keyof typeof contentSections, import("@/lib/service-catalog").ServiceCatalogSection>;
 const price = (form: FormData, key: string) => Number(form.get(key));
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
 

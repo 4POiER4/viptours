@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { excursionPhotos } from "./stage-data";
 import { isDate } from "./tours";
+import { serviceCatalogSections, serviceImageCount, serviceImageIdPattern } from "./service-catalog";
 
 export const contentSections = {
   pages: "Тексты сайта",
@@ -13,6 +14,7 @@ export const contentSections = {
   rates: "Отели и авиабилеты",
   visas: "Визовый каталог",
   translations: "Тарифы переводов",
+  ...serviceCatalogSections,
   promotions: "Промокоды",
 } as const;
 
@@ -29,7 +31,19 @@ const capacity=z.number().int().min(0).max(500);
 const description=z.string().trim().min(3).max(1500);
 const lines=z.array(z.string().trim().min(1).max(300)).min(1).max(40);
 const uniqueSlugs=(rows:{slug:string}[])=>new Set(rows.map(i=>i.slug)).size===rows.length;
+const serviceCard = z.object({ id: z.string().uuid(), title, description, published: z.boolean() });
+const imageId = z.string().regex(serviceImageIdPattern);
+const serviceGallery = {
+  imageId: imageId.optional(),
+  imageIds: z.array(imageId).max(serviceImageCount)
+    .refine((ids) => new Set(ids).size === ids.length).optional(),
+};
+const serviceLocation = z.string().trim().max(200).optional();
+const serviceCards = <T extends typeof serviceCard>(schema: T) => z.array(schema).max(100).refine(uniqueIds);
 export const catalogEdits = z.discriminatedUnion("section", [
+  z.object({ section: z.literal("insuranceTypes"), insuranceTypes: serviceCards(serviceCard.extend(serviceGallery)) }),
+  z.object({ section: z.literal("venues"), venues: serviceCards(serviceCard.extend({ location: serviceLocation })) }),
+  z.object({ section: z.literal("events"), events: serviceCards(serviceCard.extend({ ...serviceGallery, location: serviceLocation, date: z.union([date, z.literal("")]).optional() })) }),
   z.object({section:z.literal("articles"),articles:z.array(z.object({
     id:z.string().uuid(),slug:z.string().regex(/^[a-z0-9][a-z0-9-]{1,59}$/),title,
     body:z.string().trim().min(5).max(8000),published:z.boolean(),
@@ -52,10 +66,10 @@ export const catalogEdits = z.discriminatedUnion("section", [
     id:z.string().uuid(), author:title, message:z.string().trim().min(5).max(700),
   })).max(60).refine(uniqueIds) }),
   z.object({
-    section: z.literal("excursions"), excursionPrices: z.record(price),
-    excursionSeats: z.record(z.number().int().min(1).max(300)),
-    excursionDates: z.record(z.array(date).min(1).max(12)),
-    excursionTitles: z.record(z.string().trim().min(3).max(90)),
+    section: z.literal("excursions"), excursionPrices: z.record(z.string(), price),
+    excursionSeats: z.record(z.string(), z.number().int().min(1).max(300)),
+    excursionDates: z.record(z.string(), z.array(date).min(1).max(12)),
+    excursionTitles: z.record(z.string(), z.string().trim().min(3).max(90)),
     excursionList:z.array(z.object({
       slug:z.string().regex(/^[a-z0-9-]{2,60}$/), name:title, country:title, destinations:z.array(title).min(1).max(12),
       route:z.string().trim().min(3).max(250), program:z.string().trim().min(5).max(1500),
@@ -64,7 +78,7 @@ export const catalogEdits = z.discriminatedUnion("section", [
       price, seats:z.number().int().min(1).max(300), photo:z.string().refine(value => Object.hasOwn(excursionPhotos,value)),
     })).max(40).refine(items => new Set(items.map(item => item.slug)).size === items.length).optional(),
   }),
-  z.object({ section: z.literal("rates"), hotelPrices: z.record(price), flightMarkup: z.union([z.literal(10), z.literal(15)]) }),
+  z.object({ section: z.literal("rates"), hotelPrices: z.record(z.string(), price), flightMarkup: z.union([z.literal(10), z.literal(15)]) }),
   z.object({ section: z.literal("visas"), visaOptions: z.array(catalogItem.extend({ country: title, type: title })).min(1).max(250).refine(uniqueIds) }),
   z.object({ section: z.literal("translations"), translationDocuments: z.array(catalogItem.extend({ name: title, unit: z.enum(["документ", "страница"]) })).min(1).max(100).refine(uniqueIds) }),
   z.object({ section: z.literal("promotions"), promo: z.object({

@@ -1,7 +1,16 @@
-const menuLinks = [
-  ["Туры", "/tours"], ["Автобусные туры", "/bus-tours"], ["Авиабилеты", "/flights"], ["Отели", "/hotels"],
-  ["Экскурсии", "/excursions"], ["Индивидуальные туры", "/custom-travel"], ["Визы", "/visas"], ["Переводы", "/translations"], ["О компании", "/about"], ["Контакты", "/contacts"],
-];
+import { NavDisclosure } from "./nav-disclosure";
+
+const primaryLinks = [
+  ["Туры", "/tours"], ["Автобусные туры", "/bus-tours"], ["Авиабилеты", "/flights"],
+  ["Отели", "/hotels"], ["Экскурсии", "/excursions"],
+] as const;
+const secondaryLinks = [
+  ["Индивидуальные туры", "/custom-travel"], ["Визы", "/visas"], ["Переводы", "/translations"],
+  ["Страхование", "/insurance"], ["Мероприятия", "/events"], ["О компании", "/about"],
+] as const;
+const contactLink = ["Контакты", "/contacts"] as const;
+const agencyLink = ["Агентствам", "/agents"] as const;
+const mobileLinks = [...primaryLinks, ...secondaryLinks, contactLink, agencyLink];
 
 function Brand() {
   return (
@@ -19,16 +28,12 @@ export function SiteHeader() {
       <div className="container header-inner">
         <Brand />
         <nav className="desktop-nav" aria-label="Основное меню">
-          {menuLinks.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
+          {primaryLinks.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
+          <NavDisclosure links={secondaryLinks} />
+          <a href={contactLink[1]}>{contactLink[0]}</a>
         </nav>
-        <a className="agency-link" href="/agents">Агентствам</a>
-        <details className="mobile-menu">
-          <summary>Меню</summary>
-          <nav aria-label="Основное меню">
-            {menuLinks.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
-            <a href="/agents">Агентствам</a>
-          </nav>
-        </details>
+        <a className="agency-link" href={agencyLink[1]}>{agencyLink[0]}</a>
+        <NavDisclosure links={mobileLinks} mobile />
       </div>
     </header>
   );

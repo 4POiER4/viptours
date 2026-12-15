@@ -91,8 +91,8 @@ try {
     $env:VIPTOURS_LAN_IP = $selected.IP
     if ($Port -eq 8090) { throw 'Порт 8090 зарезервирован для localhost.' }
     $composeArgs += @('-f','compose.lan.yaml')
-    $link = 'http://{0}:{1}/' -f $selected.IP,$Port
-    Write-Host 'Демонстрационный режим HTTP. Используйте только вымышленные данные и отдельные тестовые пароли.'
+    $link = 'https://{0}:{1}/' -f $selected.IP,$Port
+    Write-Host 'Офисный режим: HTTPS и 2FA. Сертификат должен быть доверенным на компьютерах офиса.'
     Start-VipDemo
     try {
         $probe = [Net.HttpWebRequest]::Create($link + 'healthz')
@@ -110,7 +110,7 @@ try {
     }
     Set-Content -LiteralPath 'LINK.txt' -Value $link -Encoding ASCII
     Write-Host ''
-    Write-Host 'На сервере   http://localhost:8090/'
+    Write-Host "На сервере   $link"
     Write-Host 'Ссылка для компьютеров в офисе' -ForegroundColor Green
     Write-Host $link -ForegroundColor Green
     Write-Host "CRM  ${link}admin/crm"

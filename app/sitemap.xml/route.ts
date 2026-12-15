@@ -4,7 +4,7 @@ import { readCatalog } from "@/lib/stage-store";
 
 export async function GET() {
   const catalog=await readCatalog();
-  const paths = [...(catalog.articles??[]).filter(p=>p.published).map(p=>"/info/"+p.slug),"/","/about","/reviews","/contacts","/promotions","/agents","/visas","/translations","/custom-travel",
+  const paths = [...(catalog.articles??[]).filter(p=>p.published).map(p=>"/info/"+p.slug),"/","/about","/reviews","/contacts","/promotions","/agents","/visas","/translations","/custom-travel","/insurance","/events",
     "/flights","/hotels","/tours","/bus-tours","/excursions",...(catalog.packages ?? tours).map(item=>"/tours/"+item.slug),
     ...(catalog.busTrips ?? busTours).map(item=>"/bus-tours/"+item.slug),...catalogExcursions(catalog).map(item=>"/excursions/"+item.slug)];
   const entries = paths.map(path => `<url><loc>https://viptours.by${path}</loc></url>`).join("");

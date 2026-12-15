@@ -27,7 +27,7 @@ const applicationOptions = [
   z.object({ service: z.literal("bus"), offer: short, expectedDate:date.optional(), expectedTotal:z.number().int().optional(), adults, children, promo }),
   hotelSearchSchema.extend({ service: z.literal("hotel"), offer: short, expectedTotal: z.number().int().min(0), promo }),
   z.object({ service: z.literal("visa"), offer: short, promo }),
-  z.object({ service: z.literal("translation"), from: z.string(), to: z.string(), items: z.record(z.number().int().min(0).max(20)), rush: z.boolean(), certified: z.boolean(), promo }),
+  z.object({ service: z.literal("translation"), from: z.string(), to: z.string(), items: z.record(z.string(), z.number().int().min(0).max(20)), rush: z.boolean(), certified: z.boolean(), promo }),
   z.object({ service: z.literal("custom"), journey: z.enum(["tour", "excursion"]), place: short, from: date, to: date, adults, children, budget: z.number().int().min(0).max(100000), notes: z.string().trim().max(500), promo }),
   z.object({ service: z.literal("feedback"), message: z.string().trim().min(8).max(500), promo }),
   flightSearchSchema.extend({ service: z.literal("flight"), offer: z.string().max(100).default(""), expectedTotal: z.number().min(0).optional(), promo }),

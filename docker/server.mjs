@@ -2,11 +2,26 @@ import {readFileSync,writeFileSync} from "node:fs";
 import {randomBytes} from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, request } from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import { createSecureContext } from "node:tls";
+import { backupKey } from "./backup-crypto.mjs";
 import { dailyBackup } from "./backup.mjs";
 import { adminAccess } from "./access.mjs";
 import { lanHost } from "./lan-host.mjs";
 
 const previewHost = lanHost(process.env.VIPTOURS_LAN_IP, process.env.VIPTOURS_LAN_PORT);
+
+const tlsOptions = previewHost ? {
+  key: readFileSync("/run/secrets/viptours_tls_key"),
+  cert: readFileSync("/run/secrets/viptours_tls_cert"),
+  minVersion: "TLSv1.2",
+} : undefined;
+if (previewHost) {
+  createSecureContext(tlsOptions);
+  backupKey({ required: true });
+  const seed = process.env.VIPTOURS_ADMIN_TOTP_SECRET?.replace(/[\s-]/g, "").toUpperCase();
+  if (!seed || !/^[A-Z2-7]{32,64}$/.test(seed)) throw Error("Для офисного режима настройте TOTP администратора.");
+}
 
 const wrangler = ["--import", "./scripts/sites-env.mjs", "./node_modules/wrangler/bin/wrangler.js"];
 const local = ["--local", "--config", "dist/server/wrangler.json", "--persist-to", "/data/wrangler"];
@@ -29,7 +44,7 @@ const worker = spawn(process.execPath, [...wrangler, "dev", ...local, "--ip", up
   "--port", upstream.port, "--log-level", "warn", "--inspector-port", "0"], { stdio: "inherit", env: {
     ...process.env,
     CLOUDFLARE_INCLUDE_PROCESS_ENV: "true",
-    VIPTOURS_LOCAL_PREVIEW: "1",
+    VIPTOURS_LOCAL_PREVIEW: previewHost ? "0" : "1",
     CRM_JOB_SECRET:jobSecret,
     CRM_FILE_KEY:fileKey,
     VIPTOURS_ADMIN_EMAIL: admin.email,
@@ -53,6 +68,7 @@ function proxy(req, res, url) {
       return;
     }
     const responseHeaders = Object.fromEntries(Object.entries(reply.headers).filter(([key]) => !hopByHop.has(key)));
+    if (req.socket.encrypted) responseHeaders["strict-transport-security"] = "max-age=31536000";
     if (/^\/(admin|agents|orders|request-status|selections|api)(\/|$)/.test(url.pathname)) {
       responseHeaders["cache-control"] = "private, no-store";
       // Native logout forms need the original Origin on same-site POSTs.
@@ -74,10 +90,10 @@ function proxy(req, res, url) {
   req.pipe(forwarded);
 }
 
-const server = createServer(async (req, res) => {
+async function handle(req, res, secure = false) {
   try {
-    if (req.headers.host !== previewHost && !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(req.headers.host ?? "")) return res.writeHead(400).end();
-    const origin = `http://${req.headers.host}`;
+    if (secure ? req.headers.host !== previewHost : !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(req.headers.host ?? "")) return res.writeHead(400).end();
+    const origin = (secure ? "https://" : "http://") + req.headers.host;
     const url = new URL(req.url ?? "/", origin);
     if (url.origin !== origin || (req.headers.origin && req.headers.origin !== origin)) return res.writeHead(403).end();
     if (url.pathname === "/healthz" && req.method === "GET") {
@@ -86,6 +102,10 @@ const server = createServer(async (req, res) => {
         return response.ok;
       }).catch(() => false);
       return res.writeHead(healthy ? 200 : 503, { "Cache-Control": "no-store" }).end();
+    }
+    if (previewHost && !secure) {
+      if (req.method === "GET" || req.method === "HEAD") return res.writeHead(308, { Location: "https://" + previewHost + url.pathname + url.search }).end();
+      return res.writeHead(426, { "Content-Type": "text/plain; charset=utf-8" }).end("Используйте HTTPS для офисного режима.");
     }
     if (req.method === "GET" && ["/signin-with-chatgpt", "/signout-with-chatgpt"].includes(url.pathname)) {
       const target = url.searchParams.get("return_to") ?? "";
@@ -96,7 +116,9 @@ const server = createServer(async (req, res) => {
     if (res.headersSent) res.destroy();
     else res.writeHead(400).end();
   }
-});
+}
+const server = createServer((req, res) => handle(req, res));
+const secureServer = tlsOptions && createTlsServer(tlsOptions, (req, res) => handle(req, res, true));
 
 // One local consumer. Jobs and the last committed row survive restarts.
 async function processQueue(){
@@ -115,12 +137,14 @@ const backupTimer = setInterval(() => {
 }, 60 * 60 * 1000);
 backupTimer.unref();
 
+secureServer?.listen(8443, "0.0.0.0", () => console.log("VIP TOURS · HTTPS для офиса на 8443"));
 server.listen(8080, "0.0.0.0", () => console.log("VIP TOURS · контейнер слушает порт 8080"));
 worker.on("error", (error) => { console.error(error.message); process.exit(1); });
 worker.on("exit", (code) => process.exit(code ?? 1));
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
     server.close();
+    secureServer?.close();
     worker.kill(signal);
   });
 }

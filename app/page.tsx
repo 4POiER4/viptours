@@ -1,5 +1,5 @@
 import { Office } from "@/components/office";
-import { BedDouble, BusFront, Camera, MapPinned, Plane, Sparkles } from "lucide-react";
+import { BedDouble, BusFront, CalendarDays, Camera, MapPinned, Plane, ShieldCheck, Sparkles } from "lucide-react";
 import { TripWizard } from "@/components/trip-wizard";
 import { TourCard } from "@/components/tour-card";
 import { money, tours } from "@/lib/tours";
@@ -13,6 +13,8 @@ const quickLinks = [
   { label: "Отели", href: "/hotels", Icon: BedDouble },
   { label: "Экскурсии", href: "/excursions", Icon: Camera },
   { label: "Индивидуальный тур", href: "/custom-travel", Icon: MapPinned },
+  { label: "Страхование", href: "/insurance", Icon: ShieldCheck },
+  { label: "Мероприятия", href: "/events", Icon: CalendarDays },
 ];
 
 export default async function Home() {

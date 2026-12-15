@@ -35,7 +35,7 @@ export const languages = ["Русский", "Белорусский", "Англ�
 export type VisaOption = (typeof visaOptions)[number];
 export type TranslationDocument = (typeof documents)[number];
 
-export type CatalogSettings = {
+export type CatalogSettings = Partial<Record<import("./service-catalog").ServiceCatalogSection, import("./service-catalog").ServiceCatalogItem[]>> & {
   packages?:import("./tours").Tour[];
   properties?:import("./hotels").Hotel[];
   busTrips?:(typeof busTours[number] & {capacity?:number})[];

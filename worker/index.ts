@@ -30,7 +30,16 @@ const worker = {
       "User-agent: *\nDisallow: /\n",{headers:{"Content-Type":"text/plain; charset=utf-8"}});
     const result=await runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
     const response=new Response(result.body,result);
-    const publicPage=/^\/(?:about|contacts|reviews|promotions|agents|visas|translations|custom-travel|flights|hotels|(?:info|tours|bus-tours|excursions)(?:\/[a-z0-9-]+)?)?$/.test(url.pathname);
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    response.headers.set("X-Frame-Options", "DENY");
+    response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    if (!response.headers.has("Referrer-Policy")) response.headers.set("Referrer-Policy", "no-referrer");
+    const csp = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
+    if (!response.headers.has("Content-Security-Policy")) response.headers.set("Content-Security-Policy", csp);
+    else response.headers.append("Content-Security-Policy", csp);
+    if (url.protocol === "https:" && env.VIPTOURS_LOCAL_PREVIEW !== "1" && !response.headers.has("Strict-Transport-Security"))
+      response.headers.set("Strict-Transport-Security", "max-age=31536000");
+    const publicPage=/^\/(?:about|contacts|reviews|promotions|agents|visas|translations|custom-travel|insurance|events|flights|hotels|(?:info|tours|bus-tours|excursions)(?:\/[a-z0-9-]+)?)?$/.test(url.pathname);
     if(enabled&&publicPage&&!url.search&&response.ok) response.headers.delete("X-Robots-Tag");
     else response.headers.set("X-Robots-Tag","noindex, nofollow");
     if(!publicPage||url.search||request.headers.has("cookie"))response.headers.set("Cache-Control","private, no-store");

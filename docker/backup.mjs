@@ -3,6 +3,9 @@ import { copyFile, mkdir, readdir, rename, rm, stat, mkdtemp } from "node:fs/pro
 import { join, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { spawn } from "node:child_process";
+import { backupKey, sealBackup, openBackup } from "./backup-crypto.mjs";
+
 const root = "/backups";
 const live = "/data/wrangler/v3";
 const day = () => new Date(Date.now() + 10800000).toISOString().slice(0,10);
@@ -52,36 +55,82 @@ async function snapshot(source, target) {
   if (!databases) throw new Error("Missing VIP TOURS database");
 }
 
+async function archive(args) {
+  await new Promise((resolve, reject) => {
+    const child = spawn("tar", args, { stdio: ["ignore", "ignore", "inherit"] });
+    child.on("error", reject);
+    child.on("exit", (status) => status === 0 ? resolve() : reject(new Error("Не удалось обработать архив копии")));
+  });
+}
+
 export async function dailyBackup() {
   const date = day();
-  if (!await exists(join(live,"d1")) || await exists(join(root,date))) return;
-  const temp = await mkdtemp(join(root,".partial-"));
+  if (!await exists(join(live,"d1"))) return;
+  const key = backupKey({ required: Boolean(process.env.VIPTOURS_LAN_IP) });
+  const suffix = key ? ".vta" : "";
+  const target = join(root, date + suffix);
+  if (await exists(target)) return;
+  const temp = await mkdtemp(key ? "/data/.backup-work-" : join(root,".partial-"));
+  let sealed;
   try {
-    await snapshot(live,temp);
-    if(await exists("/data/crm-file.key"))await copyFile("/data/crm-file.key",join(temp,"crm-file.key"));
-    await rename(temp,join(root,date));
-    console.log("VIP TOURS · создана и проверена резервная копия", date);
-    const dates = (await readdir(root)).filter(key=>stamp.test(key)).sort();
-    for (const key of dates.slice(0,-7)) await rm(join(root,key),{recursive:true});
-  } finally { await rm(temp,{recursive:true,force:true}); }
+    const data = key ? join(temp, "snapshot") : temp;
+    await mkdir(data, { recursive: true, mode: 0o700 });
+    await snapshot(live,data);
+    if(await exists("/data/crm-file.key"))await copyFile("/data/crm-file.key",join(data,"crm-file.key"));
+    if (key) {
+      const plain = join(temp,"snapshot.tar");
+      await archive(["-cf", plain, "-C", data, "."]);
+      sealed = await mkdtemp(join(root, ".partial-"));
+      const file = join(sealed,"snapshot.vta");
+      await sealBackup(plain,file,key);
+      await rename(file,target);
+    } else await rename(temp,target);
+    console.log("VIP TOURS · создана и проверена резервная копия", date, key ? "(зашифровано)" : "(только локальное демо)");
+    const names = (await readdir(root)).filter(name => suffix ? name.endsWith(suffix) && stamp.test(name.slice(0,-suffix.length)) : stamp.test(name)).sort();
+    for (const name of names.slice(0,-7)) await rm(join(root,name),{recursive:!key,force:true});
+  } finally {
+    await rm(temp,{recursive:true,force:true});
+    if (sealed) await rm(sealed,{recursive:true,force:true});
+  }
 }
 
 async function restore(date) {
-  if (!stamp.test(date) || !await exists(join(root,date))) throw new Error("Specify an existing YYYY-MM-DD backup");
-  if (await exists(live)) throw new Error("Restore requires a new, empty data volume");
+  if (!stamp.test(date)) throw new Error("Specify an existing YYYY-MM-DD backup");
+  const encrypted = join(root,date+".vta");
+  const legacy = join(root,date);
+  const hasEncrypted = await exists(encrypted);
+  if (!hasEncrypted && !await exists(legacy)) throw new Error("Backup not found");
+  if (await exists(live) || await exists("/data/crm-file.key")) throw new Error("Restore requires a new, empty data volume");
+  if (!hasEncrypted && process.env.VIPTOURS_LAN_IP) throw new Error("Офисный режим требует зашифрованную копию.");
   await mkdir(dirname(live),{recursive:true});
   const temp = await mkdtemp(join(dirname(live),".restore-"));
+  let keyInstalled = false;
   try {
-    await snapshot(join(root,date),temp);
-    const fileKey=join(root,date,"crm-file.key")
-    if(await exists(fileKey))await copyFile(fileKey,"/data/crm-file.key",1)
-    await rename(temp,live);
+    let source = legacy;
+    if (hasEncrypted) {
+      const plain = join(temp, "snapshot.tar");
+      await openBackup(encrypted,plain,backupKey({ required: true }));
+      source = join(temp,"unpacked");
+      await mkdir(source,{mode:0o700});
+      await archive(["-xf",plain,"-C",source,"--no-same-owner","--no-same-permissions"]);
+    }
+    const restored = join(temp,"ready");
+    await snapshot(source,restored);
+    const fileKey=join(source,"crm-file.key");
+    if(await exists(fileKey)) {
+      await copyFile(fileKey,"/data/crm-file.key",1);
+      keyInstalled = true;
+    }
+    await rename(restored,live);
     console.log("VIP TOURS · восстановление проверено",date);
+  } catch (error) {
+    if (keyInstalled && !await exists(live)) await rm("/data/crm-file.key",{force:true});
+    throw error;
   } finally { await rm(temp,{recursive:true,force:true}); }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === "restore") await restore(process.argv[3]);
-  else if (process.argv[2] === "list") console.log((await readdir(root)).filter(key=>stamp.test(key)).sort().join("\n"));
+  else if (process.argv[2] === "list") console.log([...new Set((await readdir(root)).map(name=>name.replace(/\.vta$/,"")).filter(name=>stamp.test(name)))].sort().join("\n"));
   else await dailyBackup();
 }

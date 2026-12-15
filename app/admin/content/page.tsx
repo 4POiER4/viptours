@@ -1,4 +1,6 @@
 import { eq } from "drizzle-orm";
+import { ServiceCatalogEditor } from "@/components/service-catalog-editor";
+import { isServiceCatalogSection } from "@/lib/service-catalog";
 import { InventoryEditor } from "@/components/inventory-editor";
 import { CatalogEditor } from "@/components/catalog-editor";
 import { getDb } from "@/db";
@@ -27,7 +29,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
         {Object.entries(contentSections).map(([id, label]) => <a href={`/admin/content?section=${id}`} aria-current={section === id ? "page" : undefined} key={id}>{label}</a>)}
         <a href="/admin/agents">Страница «Агентствам»</a>
       </nav>
-      {section==="packages" || section==="busTrips" || section==="properties" ? <InventoryEditor section={section} catalog={catalog} key={section} /> : <CatalogEditor catalog={catalog} section={section} agencyChoices={agencyChoices} key={section} />}
+      {isServiceCatalogSection(section) ? <ServiceCatalogEditor section={section} items={catalog[section] ?? []} key={section} /> : section==="packages" || section==="busTrips" || section==="properties" ? <InventoryEditor section={section} catalog={catalog} key={section} /> : <CatalogEditor catalog={catalog} section={section} agencyChoices={agencyChoices} key={section} />}
     </div>
   </div>;
 }
